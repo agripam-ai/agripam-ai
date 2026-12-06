@@ -50,7 +50,7 @@ class AppTests(unittest.TestCase):
 
         # agripam.knowledgebase: the withdraw control is what calls
         # delete_records and with_record_ids.
-        self.assertIn("Withdraw a record from this session",
+        self.assertIn("Delete database records",
                       [getattr(exp, "label", "") for exp in at.expander])
 
         next(c for c in at.checkbox if c.key == "syncom_use_example").set_value(True).run()
@@ -74,6 +74,40 @@ class AppTests(unittest.TestCase):
         self.assertGreater(len(ranked), 0)
         # Never imputed: a community is offered with what was measured about it.
         self.assertEqual(list(ranked["rank"])[0], 1)
+
+    @unittest.skipUnless(_HAS_STREAMLIT, "streamlit is not installed (pip install 'agripam[app]')")
+    def test_syncom_decision_reaches_genome_design(self):
+        """The community decision must travel to the genome window.
+
+        The application's own banner says it links the choice of community, the
+        member to edit, the editing target and the construct in one auditable
+        workflow. Until this hand-off existed that link was not in the code:
+        each window stood alone and the objective stated in window 1 reached
+        nothing. This test holds the thread in place.
+        """
+        from streamlit.testing.v1 import AppTest
+
+        root = Path(__file__).resolve().parents[1]
+        at = AppTest.from_file(str(root / "app" / "streamlit_app.py"), default_timeout=60).run()
+        self.assertIn("Editing route selector", [h.value for h in at.subheader])
+
+        next(c for c in at.checkbox if c.key == "syncom_use_example").set_value(True).run()
+        next(b for b in at.button if b.key == "syncom_run").click().run()
+        # The synthetic example bank has no functional gap, so the objective
+        # list offers only the two fallbacks; either is a real decision.
+        objective = next(s for s in at.selectbox if s.key == "scenario_selected_objective")
+        objective.set_value("Preserve or regulate an existing function").run()
+        next(b for b in at.button if b.key == "scenario_handoff").click().run()
+        self.assertFalse(at.exception)
+
+        handoff = at.session_state["design_handoff"]
+        self.assertTrue(handoff["chassis"])
+        self.assertEqual(handoff["objective"], "Preserve or regulate an existing function")
+        self.assertGreaterEqual(len(handoff["community"]), 2)
+        # Protected functions are what window 3 uses to set candidates aside.
+        self.assertTrue(handoff["protected_functions"])
+        self.assertIn("modification", handoff)
+        self.assertIn("readout", handoff)
 
 
 if __name__ == "__main__":

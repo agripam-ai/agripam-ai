@@ -25,6 +25,7 @@ from agripam.workflow import assemble_reads, read_gff, run_genome_workflow, tool
 from agripam.validation import ValidationConfig, evaluate_ablations, evaluate_predictions, permuted_outcome_control  # noqa: E402
 from agripam.visualization import build_editor_target_explorer, build_introduced_editor_funnel, build_strategy_map, build_target_explorer  # noqa: E402
 from agripam import community_ranking, knowledgebase, syncom  # noqa: E402
+from agripam.editor_targeting import EDITOR_PRESETS, scan_editor_targets  # noqa: E402
 
 
 st.set_page_config(page_title="AgriPAM", page_icon="🧬", layout="wide")
@@ -446,6 +447,26 @@ with tabs[0]:
         )
 
     st.divider()
+    st.subheader("Editing route selector")
+    st.write(
+        "AgriPAM evaluates several routes separately. The preferred route must be able to create the intended "
+        "effect while preserving essential agricultural, developmental and community-complementarity functions. "
+        "A PAM elsewhere in the genome is irrelevant unless editing at that site can produce the intended effect."
+    )
+    st.dataframe(pd.DataFrame([
+        {"Route": "Native Type I-C candidate", "PAM or target rule": "Usually a 5\u2032 PAM; TTC is the current P. polymyxa hypothesis", "Action": "Cascade recognition followed by Cas3 interference", "When it can be preferred": "The isolate has an intact, active and deliverable strain-specific locus"},
+        {"Route": "SpCas9", "PAM or target rule": "NGG adjacent to the intended DNA target", "Action": "DNA cleavage", "When it can be preferred": "A unique target and compatible repair route are available"},
+        {"Route": "dCas9 / CRISPRi", "PAM or target rule": "NGG in a useful promoter or transcriptional region", "Action": "Repression without DNA cleavage", "When it can be preferred": "Reversible regulation is safer or more appropriate than a permanent edit"},
+        {"Route": "Cas12a / Cpf1", "PAM or target rule": "Typically TTTV; variant-specific", "Action": "Staggered DNA cleavage", "When it can be preferred": "A suitable target and supported delivery route are available"},
+        {"Route": "Alternative or insertion route", "PAM or target rule": "Variant-specific PAM, regulatory site or validated neutral locus", "Action": "Alternative targeting, regulation or function insertion", "When it can be preferred": "The intended locus lacks a useful PAM or the objective is to add a missing benefit"},
+    ]), hide_index=True, width="stretch")
+    st.caption(
+        "Ranking order: preserve required functions; match the biological objective; require a correctly positioned "
+        "target; evaluate guide uniqueness and off-target risk; then assess delivery, defence, repair and controls. "
+        "PAM compatibility indicates computational targetability, not successful editing."
+    )
+    st.divider()
+
     st.subheader("Plan your target-organism project")
     objective_col, readout_col = st.columns(2)
     with objective_col:
@@ -488,6 +509,15 @@ with tabs[0]:
             phenotype_readout = phenotype_readout_choice
     genome_ready = bool(st.session_state.get("full_workflow"))
     objective_ready = editing_objective != "Not yet defined" and bool(phenotype_readout.strip())
+    # The objective and the readout used to stop here: nothing downstream read
+    # them, so stating them changed nothing the software did. They are now the
+    # project brief, which window 3 reads when it recommends an editing route.
+    # This window owns the brief; the SynCom hand-off writes design_handoff
+    # instead, so neither overwrites the other on a rerun.
+    st.session_state["project_brief"] = {"modification": editing_objective,
+                                         "readout": phenotype_readout}
+    bank_ranked = bool(st.session_state.get("syncom_result"))
+    design_ready = bool(st.session_state.get("design_handoff"))
     roadmap_steps = [
         ("1. Define the objective", "Specify deletion, insertion, replacement, repression or activation and its quantitative phenotype.", "Records the objective and connects it to candidate ranking.", "Specified" if objective_ready else "User input required"),
         ("2. Verify the strain and genome", "Confirm strain identity, assembly quality, annotation and the exact target sequence.", "Processes FASTA, reads or an NCBI assembly into an auditable genome package.", "Genome analysed" if genome_ready else "Run Genome evaluation"),
@@ -505,8 +535,23 @@ with tabs[0]:
             st.markdown(f"**What is required:** {requirement}")
             st.markdown(f"**AgriPAM contribution:** {contribution}")
             st.markdown(f"**Current status:** {status}")
-    completed_foundations = int(objective_ready) + int(genome_ready)
-    st.progress(completed_foundations / 2, text=f"Computational preparation foundations completed: {completed_foundations}/2")
+    # Three foundations, not two: the community comes before the chassis in
+    # this software, so a bank that has not been ranked is a missing
+    # foundation and not merely a later step.
+    completed_foundations = int(bank_ranked) + int(objective_ready or design_ready) + int(genome_ready)
+    st.progress(
+        completed_foundations / 3,
+        text=f"Bank-to-edit foundations completed: {completed_foundations}/3 "
+             "(bank ranking, design decision, exact genome)",
+    )
+    if design_ready:
+        handoff_now = st.session_state["design_handoff"]
+        st.info(
+            "Active bank-derived design: chassis **%s**, objective **%s**, from %s."
+            % (handoff_now.get("chassis", "not selected"),
+               handoff_now.get("objective", "not defined"),
+               handoff_now.get("source", "the SynCom window"))
+        )
     st.markdown(
         "**Decision chain:** verified genome → compatible editing route → target and PAM → delivery → "
         "repair → sequence confirmation → phenotype and safety validation"
@@ -1253,6 +1298,153 @@ with tabs[1]:
         )
 
         if not introduced_targets_df.empty:
+            # Objective-aware editing-route recommendation. Without this the
+            # genome window ranked targets with no idea what the edit was for:
+            # the objective stated in window 1 and the community decision made
+            # in window 2 reached nothing. Here they do the work -- candidates
+            # whose annotation overlaps a function the user asked to preserve
+            # are set aside, and the route is prioritised for the stated
+            # objective rather than by score alone.
+            active_design = st.session_state.get("design_handoff")
+            project_brief = st.session_state.get("project_brief", {})
+            project_modification = str(project_brief.get("modification", "")).strip()
+            route_context_ready = bool(active_design) or project_modification not in ("", "Not yet defined")
+            if route_context_ready and not compatibility_df.empty:
+                st.markdown("### Objective-aware editing-route recommendation")
+                st.write(
+                    "This step connects the intended modification, selected community and chassis to the exact "
+                    "genome analysis. It compares introduced editors, removes candidates whose annotations "
+                    "overlap a function you asked to preserve, and prioritizes a route appropriate for the "
+                    "stated objective."
+                )
+                design_now = active_design or {}
+                objective_text = "; ".join(
+                    value for value in (project_modification,
+                                        str(design_now.get("modification", "")).strip(),
+                                        str(design_now.get("objective", "")).strip())
+                    if value and value != "Not yet defined"
+                )
+                protected_functions = [str(value).strip()
+                                       for value in design_now.get("protected_functions", [])
+                                       if str(value).strip()]
+                ignored_terms = {"activity", "agricultural", "benefit", "function", "growth",
+                                 "production", "plant", "preserve", "existing", "other"}
+
+                def _design_terms(values):
+                    terms = set()
+                    for value in values:
+                        terms.update(token for token in re.findall(r"[a-z0-9]+", value.lower())
+                                     if len(token) >= 4 and token not in ignored_terms)
+                    return terms
+
+                protected_terms = _design_terms(protected_functions)
+                objective_terms = _design_terms([objective_text])
+                route_candidates = introduced_targets_df.copy()
+                product_text = route_candidates.get(
+                    "product", pd.Series("", index=route_candidates.index)
+                ).fillna("").astype(str).str.lower()
+                user_protected_overlap = product_text.apply(
+                    lambda value: any(term in value for term in protected_terms))
+                growth_or_development_flag = ~route_candidates.get(
+                    "growth_relevance_screen", pd.Series("not flagged", index=route_candidates.index)
+                ).fillna("not flagged").astype(str).str.lower().isin(["", "not flagged"])
+                agricultural_function_flag = ~route_candidates.get(
+                    "agronomic_category_screen", pd.Series("not flagged", index=route_candidates.index)
+                ).fillna("not flagged").astype(str).str.lower().isin(["", "not flagged"])
+                route_candidates["protected_annotation_overlap"] = (
+                    user_protected_overlap | growth_or_development_flag | agricultural_function_flag)
+                route_candidates["automatic_beneficial_gene_exclusion"] = (
+                    growth_or_development_flag | agricultural_function_flag)
+                route_candidates["objective_annotation_match"] = product_text.apply(
+                    lambda value: any(term in value for term in objective_terms))
+                route_candidates["is_intergenic_candidate"] = route_candidates.get(
+                    "gene_relation", pd.Series("", index=route_candidates.index)
+                ).fillna("").astype(str).str.lower().str.contains("intergenic|uncalled", regex=True)
+                route_candidates["is_exact_unique"] = route_candidates.get(
+                    "exact_uniqueness", pd.Series("", index=route_candidates.index)
+                ).fillna("").astype(str).str.lower().eq("unique")
+                route_score_column = ("offtarget_adjusted_priority_score"
+                                      if "offtarget_adjusted_priority_score" in route_candidates.columns
+                                      else "guide_priority_score")
+                route_candidates["_route_score"] = pd.to_numeric(
+                    route_candidates.get(route_score_column, 0), errors="coerce").fillna(0)
+
+                regulation_objective = any(term in objective_text.lower() for term in
+                                           ("regulat", "repress", "activate", "expression", "preserve"))
+                addition_objective = any(term in objective_text.lower() for term in
+                                         ("add", "insert", "introduc", "missing", "benefit"))
+                compatibility_lookup = {str(row.get("editor", "")): row
+                                        for row in compatibility_df.to_dict("records")}
+                route_rows = []
+                safe_candidate_sets = {}
+                for editor, group in route_candidates.groupby("editor", sort=False):
+                    editor = str(editor)
+                    unprotected = group.loc[~group["protected_annotation_overlap"]].copy()
+                    exact_unique = unprotected.loc[unprotected["is_exact_unique"]].copy()
+                    preferred_pool = exact_unique if not exact_unique.empty else unprotected
+                    if addition_objective:
+                        neutral_pool = preferred_pool.loc[preferred_pool["is_intergenic_candidate"]]
+                        if not neutral_pool.empty:
+                            preferred_pool = neutral_pool
+                    elif objective_terms:
+                        objective_pool = preferred_pool.loc[preferred_pool["objective_annotation_match"]]
+                        if not objective_pool.empty:
+                            preferred_pool = objective_pool
+                    preferred_pool = preferred_pool.sort_values("_route_score", ascending=False)
+                    safe_candidate_sets[editor] = preferred_pool
+                    compatibility = compatibility_lookup.get(editor, {})
+                    route_priority = float(preferred_pool["_route_score"].max()) if not preferred_pool.empty else -1
+                    if regulation_objective and editor == "dCas9/CRISPRi":
+                        route_priority += 25
+                    if not regulation_objective and editor == "dCas9/CRISPRi":
+                        route_priority -= 10
+                    if addition_objective:
+                        route_priority += min(20, 2 * int(preferred_pool["is_intergenic_candidate"].sum()))
+                    if str(compatibility.get("compatibility_tier", "")).startswith("computationally compatible"):
+                        route_priority += 10
+                    route_rows.append({
+                        "Editing route": editor,
+                        "PAM": compatibility.get("pam_rule", "not reported"),
+                        "Genome-wide sites": int(compatibility.get("pam_compatible_sites", len(group)) or 0),
+                        "Agricultural/development exclusions": int(group["automatic_beneficial_gene_exclusion"].sum()),
+                        "All protected-site exclusions": int(group["protected_annotation_overlap"].sum()),
+                        "Remaining exact-unique": int(len(exact_unique)),
+                        "Candidate neutral regions": int(unprotected["is_intergenic_candidate"].sum()),
+                        "Objective-annotation matches": int(unprotected["objective_annotation_match"].sum()),
+                        "Chassis assessment": compatibility.get("compatibility_tier", "unresolved"),
+                        "_priority": route_priority,
+                    })
+
+                if route_rows:
+                    route_summary = pd.DataFrame(route_rows).sort_values(
+                        ["_priority", "Remaining exact-unique"], ascending=[False, False]).reset_index(drop=True)
+                    route_summary.insert(0, "Priority", range(1, len(route_summary) + 1))
+                    best_editor = str(route_summary.iloc[0]["Editing route"])
+                    best_pool = safe_candidate_sets.get(best_editor, pd.DataFrame())
+                    st.success(
+                        "Highest-priority computational route for **%s**: **%s** for the objective **%s**. "
+                        "This is a design recommendation, not a prediction of successful editing."
+                        % (design_now.get("chassis", "the analysed chassis"), best_editor,
+                           objective_text or "not defined"))
+                    st.dataframe(route_summary.drop(columns=["_priority"]), hide_index=True, width="stretch")
+                    if not best_pool.empty:
+                        top = best_pool.iloc[0]
+                        st.markdown(
+                            "**Top loaded candidate for this route:** `%s:%d-%d`; PAM **%s**; context **%s**; "
+                            "annotation **%s**. Inspect it in the candidate designer below before export."
+                            % (top.get("contig", ""), int(top.get("start", 0)), int(top.get("end", 0)),
+                               top.get("pam", "NA"), str(top.get("gene_relation", "unresolved")),
+                               str(top.get("product", "")).strip() or "no annotated product"))
+                    if protected_functions:
+                        st.caption(
+                            "Protected functions requested: " + ", ".join(protected_functions) + ". "
+                            "Exclusion here is based on annotation-keyword overlap. It cannot replace "
+                            "essential-gene, operon, promoter, polar-effect or phenotype analysis.")
+                    st.warning(
+                        "A candidate intergenic site is not automatically a validated neutral insertion site. "
+                        "Confirm regulatory context, neighboring genes, operon structure, essentiality, "
+                        "off-targets, delivery and repair in the exact isolate before construct design.")
+
             st.markdown("### Editing Strategy Candidate Designer")
             st.caption(
                 "Genome-wide target discovery → PAM compatibility → exact uniqueness → "
@@ -1796,7 +1988,14 @@ with tabs[3]:
         help=("Optional curator input. Use the downloadable table as the schema. Imported rows are added for this "
               "browser session and remain distinguishable through their source and evidence fields."),
     )
-    kb = agricultural_kb.copy()
+    # The session store, not a fresh copy of the shipped table on every rerun:
+    # without it a merge or a deletion was undone by the next widget click.
+    if st.session_state.get("agricultural_kb_records") is None:
+        st.session_state["agricultural_kb_records"] = agricultural_kb.copy()
+    kb = st.session_state["agricultural_kb_records"].copy()
+    notice = st.session_state.pop("agricultural_kb_notice", "")
+    if notice:
+        st.success(notice)
     if imported_kb is not None:
         try:
             incoming_kb = pd.read_csv(imported_kb, sep="\t" if imported_kb.name.lower().endswith(".tsv") else ",", keep_default_na=False)
@@ -1886,26 +2085,37 @@ with tabs[3]:
         icon=":material/download:",
     )
 
-    # The same record identity that decides a merge decides a removal, so a
-    # curator withdraws exactly the row they imported. Removal is scoped to
-    # this browser session: the shipped table on disk is never rewritten.
-    with st.expander("Withdraw a record from this session"):
-        if visible_kb.empty:
-            st.caption("No record is currently shown.")
+    # The same record identity that decides a merge decides a deletion, so a
+    # curator removes exactly the row they meant. Deletion is scoped to this
+    # browser session: the table shipped with the software is never rewritten,
+    # and reloading the page brings it back.
+    with st.expander("Delete database records", expanded=False):
+        if kb.empty:
+            st.info("The database is empty. Upload a valid CSV or TSV file to initialise it.")
         else:
-            labelled = knowledgebase.with_record_ids(visible_kb)
-            choices = {
-                "%s %s - %s [%s]" % (row["organism"], row["strain"], row["editing_route"], row["record_id"]):
-                row["record_id"] for _, row in labelled.iterrows()
+            tagged_kb = knowledgebase.with_record_ids(kb)
+            delete_labels = {
+                "%s \u2014 %s \u2014 %s \u2014 %s" % (row["organism"], row["strain"],
+                                                    row["editing_route"], row["source_id"]): row["record_id"]
+                for _, row in tagged_kb.iterrows()
             }
-            drop = st.multiselect("Records to withdraw", list(choices), key="agricultural_kb_drop")
-            if drop:
-                kb = knowledgebase.delete_records(kb, [choices[d] for d in drop])
-                st.session_state["agricultural_kb_records"] = kb
-                st.warning(
-                    "%d record(s) withdrawn for this session. The table shipped with the "
-                    "software is unchanged; reload the page to bring them back." % len(drop)
-                )
+            selected_delete_labels = st.multiselect(
+                "Select records to delete", list(delete_labels), key="agricultural_kb_delete_selection")
+            d1, d2 = st.columns(2)
+            if d1.button("Delete selected records", disabled=not selected_delete_labels,
+                         key="agricultural_kb_delete_selected"):
+                ids_to_delete = [delete_labels[label] for label in selected_delete_labels]
+                st.session_state["agricultural_kb_records"] = knowledgebase.delete_records(kb, ids_to_delete)
+                st.session_state["agricultural_kb_notice"] = (
+                    "Deleted %d record(s) for this session." % len(ids_to_delete))
+                st.rerun()
+            confirm_clear = d2.checkbox("Confirm full database clear", key="agricultural_kb_confirm_clear")
+            if d2.button("Clear full database", disabled=not confirm_clear, key="agricultural_kb_clear_all"):
+                st.session_state["agricultural_kb_records"] = kb.iloc[0:0].copy()
+                st.session_state["agricultural_kb_notice"] = (
+                    "The database was cleared for this session. Reload the page to restore the "
+                    "table shipped with the software.")
+                st.rerun()
 
     with st.expander("Evidence interpretation and update policy", expanded=True):
         st.markdown(
@@ -2113,6 +2323,78 @@ with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel wo
                                        "SynCom_chassis_ranking.xlsx",
                                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                        key="syncom_dl_results")
+
+                    # The thread the software claims to provide: the community
+                    # decision reaches the genome window instead of the user
+                    # retyping it. design_handoff is written here and read in
+                    # window 3; the project brief in window 1 is left alone, so
+                    # a rerun of either does not overwrite the other.
+                    st.markdown("### Send this SynCom decision to genome design")
+                    eligible_chassis = [row["strain"] for row in result_in["ranking"] if row.get("safety_eligible")]
+                    if not eligible_chassis:
+                        st.warning("No member of this community is eligible as a chassis, so there is no "
+                                   "decision to carry forward.")
+                    else:
+                        first_row = next((row for row in result_in["ranking"] if row["rank"] == 1), None)
+                        default_chassis = (first_row["strain"] if first_row and first_row["strain"] in eligible_chassis
+                                           else eligible_chassis[0])
+                        h1, h2 = st.columns(2)
+                        chosen_chassis = h1.selectbox(
+                            "Selected chassis", eligible_chassis,
+                            index=eligible_chassis.index(default_chassis), key="scenario_selected_chassis",
+                            help="Members under a biosafety hold are not offered.")
+                        gap_names = [str(gap.get("missing_function", "")).strip()
+                                     for gap in result_in.get("gaps", [])]
+                        gap_names = [name for name in gap_names if name] or list(result_in.get("missing", []))
+                        chosen_objective = h2.selectbox(
+                            "Agricultural objective",
+                            list(gap_names) + ["Add another agricultural benefit \u2014 specify",
+                                               "Preserve or regulate an existing function"],
+                            key="scenario_selected_objective")
+                        if chosen_objective == "Add another agricultural benefit \u2014 specify":
+                            chosen_objective = st.text_input(
+                                "Benefit to add", key="scenario_custom_objective",
+                                placeholder="e.g. beta-glucanase or phosphate solubilization").strip()
+                        q1, q2 = st.columns(2)
+                        chosen_modification = q1.selectbox(
+                            "Intended genetic change",
+                            ["Gene insertion", "CRISPR interference (repression)", "Gene activation",
+                             "Gene deletion", "Sequence replacement", "Point mutation"],
+                            key="scenario_modification")
+                        chosen_readout = q2.selectbox(
+                            "Primary validation readout",
+                            ["Antifungal inhibition", "Antibacterial inhibition", "Phosphate solubilization",
+                             "Nitrogen transformation", "Siderophore production",
+                             "Lipopeptide or metabolite production", "Hydrolytic-enzyme activity",
+                             "Root colonization", "Growth or fitness", "Fluorescence reporter",
+                             "Transformation or editing efficiency"],
+                            key="scenario_readout")
+                        protected_options = sorted(
+                            function for function, best in result_in.get("coverage", {}).items()
+                            if best and best >= threshold_in)
+                        protected_functions = st.multiselect(
+                            "Functions that must not be disrupted", protected_options,
+                            default=protected_options, key="scenario_protected_functions",
+                            help="A candidate target whose annotation overlaps one of these is set aside in "
+                                 "window 3 rather than ranked.")
+                        if st.button("Use this decision in Genome evaluation", type="primary",
+                                     key="scenario_handoff"):
+                            if not chosen_objective:
+                                st.warning("Define the agricultural objective before continuing.")
+                            else:
+                                st.session_state["design_handoff"] = {
+                                    "source": "the bank workbook analysed in window 2",
+                                    "community": list(result_in["members"]),
+                                    "chassis": chosen_chassis,
+                                    "objective": chosen_objective,
+                                    "modification": chosen_modification,
+                                    "readout": chosen_readout,
+                                    "protected_functions": list(protected_functions),
+                                }
+                                st.success(
+                                    "Design saved. Open Genome evaluation and provide the exact genome of "
+                                    "%s; the objective and the protected functions travel with it."
+                                    % chosen_chassis)
                 st.warning("Decision support only. Scores are not measured editing efficiency, safety clearance or "
                            "field performance; compatibility rests on the tests you entered.")
 
@@ -2601,48 +2883,88 @@ with tabs[2], st.expander("Reference 64-triplet PAM model"):
         width="stretch",
     )
 
-with tabs[2], st.expander("Reference TTC candidate designer"):
-    st.subheader("Reference 5′-TTC candidate designer")
+with tabs[2], st.expander("Editor-specific target designer: TTC, NGG and TTTV", expanded=True):
+    st.subheader("Editor-specific target designer")
+    st.write(
+        "Choose the editing route first. AgriPAM then applies that system's PAM orientation and guide length "
+        "to both DNA strands. TTC remains a reference hypothesis for native Type I-C; NGG and TTTV belong to "
+        "introduced editors and do not imply that the organism carries those systems naturally."
+    )
+    # This designer used to offer TTC only, while agripam.editor_targeting
+    # already held the presets and the both-strand scanner for SpCas9,
+    # dCas9/CRISPRi and Cas12a/Cpf1 and nothing in the interface reached them.
+    designer_routes = {
+        "Native Type I-C candidate (reference TTC hypothesis)": {
+            "editor": "Native Type I-C candidate", "pam_pattern": "TTC", "pam_side": "5prime",
+            "protospacer_length": 35, "action": "Cascade recognition followed by Cas3 interference",
+            "evidence": "Reference-supported hypothesis; strain-specific activity requires validation",
+        },
+        "SpCas9 (introduced)": {**EDITOR_PRESETS["SpCas9"], "editor": "SpCas9",
+                                "action": "DNA cleavage", "evidence": "Introduced-editor targetability"},
+        "dCas9 / CRISPRi (introduced)": {**EDITOR_PRESETS["dCas9/CRISPRi"], "editor": "dCas9/CRISPRi",
+                                         "action": "Transcriptional repression without DNA cleavage",
+                                         "evidence": "Introduced-editor targetability"},
+        "Cas12a / Cpf1 (introduced)": {**EDITOR_PRESETS["Cas12a/Cpf1"], "editor": "Cas12a/Cpf1",
+                                       "action": "Staggered DNA cleavage",
+                                       "evidence": "Introduced-editor targetability"},
+    }
+    selected_route_name = st.selectbox("Editing route", list(designer_routes), key="knowledgebase_designer_route")
+    selected_route = designer_routes[selected_route_name]
+    r1, r2, r3 = st.columns(3)
+    r1.metric("PAM rule", selected_route["pam_pattern"])
+    r2.metric("PAM position", "5′ of target" if selected_route["pam_side"] == "5prime" else "3′ of target")
+    r3.metric("Default guide length", "%d nt" % selected_route["protospacer_length"])
+    st.caption("Action: %s. Evidence: %s." % (selected_route["action"], selected_route["evidence"]))
     st.warning(
-        "This demonstration applies the P. polymyxa reference TTC hypothesis. Use the "
-        "Genome workspace for strain-specific PAM discovery and gene mapping."
+        "This is a reference demonstration. Use the Genome evaluation window for strain-specific PAM "
+        "discovery, gene mapping and off-target assessment."
     )
     demo = "GCGATATTC" + "AACTAAATAAACAACAAAGGACTCCATACTGGTT" + "GCGATCGATC"
-    uploaded = st.file_uploader("Upload a FASTA file", type=["fa", "fasta", "fna"])
-    pasted = st.text_area("Or paste a DNA sequence", demo, height=130)
-    length = st.slider("Protospacer length", min_value=30, max_value=40, value=35)
+    uploaded = st.file_uploader("Upload a FASTA file", type=["fa", "fasta", "fna"],
+                                key="knowledgebase_designer_fasta")
+    pasted = st.text_area("Or paste a DNA sequence", demo, height=130, key="knowledgebase_designer_sequence")
+    length = st.slider("Guide or protospacer length", min_value=18, max_value=40,
+                       value=int(selected_route["protospacer_length"]), key="knowledgebase_designer_length")
 
     raw = uploaded.getvalue().decode() if uploaded else pasted
-    sequence = "".join(
-        line.strip() for line in raw.splitlines() if not line.startswith(">")
-    )
-    if st.button("Find candidate targets", type="primary"):
+    if st.button("Find targets for the selected route", type="primary", key="knowledgebase_find_editor_targets"):
         try:
-            candidates = scan_ttc_targets(sequence, length)
+            records = parse_fasta(raw if raw.lstrip().startswith(">") else ">pasted_sequence\n%s" % raw)
+            candidates = scan_editor_targets(records, selected_route["editor"], selected_route["pam_pattern"],
+                                             selected_route["pam_side"], length)
             table = pd.DataFrame(candidates)
-            st.metric("TTC-compatible candidates", len(table))
+            st.metric("%s-compatible candidates" % selected_route["pam_pattern"], len(table))
             if table.empty:
-                st.info("No 5′-TTC candidates were found at this protospacer length.")
+                st.info(
+                    "No %s-compatible candidates were found at this guide length. Try a different route, a "
+                    "regulatory region, another documented nuclease or a validated neutral insertion site."
+                    % selected_route["pam_pattern"]
+                )
             else:
-                table.insert(0, "candidate_id", [f"AGP{i:04d}" for i in range(1, len(table)+1)])
-                table["model_status"] = "PAM-compatible; off-target analysis required"
+                table.insert(0, "candidate_id", ["AGP%04d" % i for i in range(1, len(table) + 1)])
+                table["evidence_scope"] = selected_route["evidence"]
+                table["model_status"] = ("PAM-compatible; gene consequence, delivery, repair and off-target "
+                                         "validation required")
                 st.dataframe(table, hide_index=True, width="stretch")
                 st.download_button(
                     "Download candidate TSV",
                     table.to_csv(sep="\t", index=False),
-                    file_name="agripam_candidates.tsv",
+                    file_name="agripam_editor_specific_candidates.tsv",
                     mime="text/tab-separated-values",
                 )
-                report = {
-                    "tool": "AgriPAM",
-                    "pam": "5'-TTC",
-                    "functional_validation": "pending",
-                    "candidates": table.to_dict(orient="records"),
-                }
                 st.download_button(
                     "Download machine-readable JSON",
-                    json.dumps(report, indent=2),
-                    file_name="agripam_candidates.json",
+                    json.dumps({
+                        "tool": "AgriPAM",
+                        "route": selected_route_name,
+                        "pam_pattern": selected_route["pam_pattern"],
+                        "pam_side": selected_route["pam_side"],
+                        "action": selected_route["action"],
+                        "evidence_scope": selected_route["evidence"],
+                        "functional_validation": "pending",
+                        "candidates": table.to_dict(orient="records"),
+                    }, indent=2),
+                    file_name="agripam_editor_specific_candidates.json",
                     mime="application/json",
                 )
         except ValueError as error:
@@ -2734,8 +3056,8 @@ with tabs[4], st.expander("Reproducibility contract", expanded=True):
     )
     st.code("python -m unittest discover -s tests -v", language="bash")
 
-with tabs[2], st.expander("Quick reference-TTC demonstration"):
-    st.subheader("Quick reference-TTC scan")
+with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
+    st.subheader("Type I-C TTC benchmark genome scan")
     st.write(
         "Upload a genome FASTA or enter a versioned NCBI assembly accession. This quick demonstration "
         "AgriPAM validates the sequence, summarizes the assembly, finds "
