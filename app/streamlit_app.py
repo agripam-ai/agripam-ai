@@ -24,6 +24,7 @@ from agripam.mobile_references import build_tiered_mobile_reference  # noqa: E40
 from agripam.workflow import assemble_reads, read_gff, run_genome_workflow, tool_inventory, zip_results  # noqa: E402
 from agripam.validation import ValidationConfig, evaluate_ablations, evaluate_predictions, permuted_outcome_control  # noqa: E402
 from agripam.visualization import build_editor_target_explorer, build_introduced_editor_funnel, build_strategy_map, build_target_explorer  # noqa: E402
+from agripam import community_ranking, knowledgebase, syncom  # noqa: E402
 
 
 st.set_page_config(page_title="AgriPAM", page_icon="🧬", layout="wide")
@@ -1799,16 +1800,26 @@ with tabs[3]:
     if imported_kb is not None:
         try:
             incoming_kb = pd.read_csv(imported_kb, sep="\t" if imported_kb.name.lower().endswith(".tsv") else ",", keep_default_na=False)
-            missing_kb_columns = [column for column in kb.columns if column not in incoming_kb.columns]
-            if missing_kb_columns:
-                st.error("The imported table is missing required columns: " + ", ".join(missing_kb_columns))
-            else:
-                kb = pd.concat([kb, incoming_kb[kb.columns]], ignore_index=True).drop_duplicates(
-                    subset=["organism", "strain", "editing_route", "source_id"], keep="last"
-                )
-                st.success(f"Added {len(incoming_kb)} curator-supplied record(s) to this session.")
         except Exception as error:
             st.error(f"The knowledgebase table could not be read: {error}")
+        else:
+            # ``agripam.knowledgebase`` owns what a record is: rows are matched
+            # on organism, strain, editing route and source id, ignoring case
+            # and surrounding spaces, so re-importing a corrected sheet updates
+            # the record it corrects instead of leaving two of them. The counts
+            # come back from the merge; the old message called every uploaded
+            # row an addition even when it replaced one already held.
+            try:
+                kb, kb_merge = knowledgebase.merge_records(kb, incoming_kb, list(kb.columns))
+            except ValueError as error:
+                st.error(str(error))
+            else:
+                st.success(
+                    "Knowledgebase updated for this session: {added} record(s) added, "
+                    "{updated} updated, {unchanged} already present and unchanged."
+                    .format(**kb_merge)
+                )
+    st.session_state["agricultural_kb_records"] = kb
 
     reviewed_dates = pd.to_datetime(kb.get("last_reviewed", pd.Series(dtype=str)), errors="coerce")
     latest_review = reviewed_dates.max()
@@ -1874,6 +1885,27 @@ with tabs[3]:
         mime="text/tab-separated-values",
         icon=":material/download:",
     )
+
+    # The same record identity that decides a merge decides a removal, so a
+    # curator withdraws exactly the row they imported. Removal is scoped to
+    # this browser session: the shipped table on disk is never rewritten.
+    with st.expander("Withdraw a record from this session"):
+        if visible_kb.empty:
+            st.caption("No record is currently shown.")
+        else:
+            labelled = knowledgebase.with_record_ids(visible_kb)
+            choices = {
+                "%s %s - %s [%s]" % (row["organism"], row["strain"], row["editing_route"], row["record_id"]):
+                row["record_id"] for _, row in labelled.iterrows()
+            }
+            drop = st.multiselect("Records to withdraw", list(choices), key="agricultural_kb_drop")
+            if drop:
+                kb = knowledgebase.delete_records(kb, [choices[d] for d in drop])
+                st.session_state["agricultural_kb_records"] = kb
+                st.warning(
+                    "%d record(s) withdrawn for this session. The table shipped with the "
+                    "software is unchanged; reload the page to bring them back." % len(drop)
+                )
 
     with st.expander("Evidence interpretation and update policy", expanded=True):
         st.markdown(
@@ -2083,6 +2115,63 @@ with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel wo
                                        key="syncom_dl_results")
                 st.warning("Decision support only. Scores are not measured editing efficiency, safety clearance or "
                            "field performance; compatibility rests on the tests you entered.")
+
+            # The chassis ranking above answers "who in this community should be
+            # edited". This answers the question before it: "which community".
+            # agripam.community_ranking enumerates the space exhaustively when it
+            # is small and falls back to a bounded beam when it is not, and it
+            # says which of the two it did -- a bounded search is not a proof of
+            # the best community and must not be read as one. It never imputes a
+            # measurement: a function nobody measured is reported as not
+            # measured, and a pair the bank never tested is counted as untested,
+            # never as compatible.
+            st.markdown("---")
+            st.subheader("Ranked community alternatives")
+            function_labels = syncom.bank_functions(user_bank)
+            objectives_in = st.multiselect(
+                "Functions the community must deliver",
+                list(function_labels), format_func=lambda f: function_labels[f],
+                key="syncom_rank_objectives",
+            )
+            a1, a2 = st.columns(2)
+            anchors_in = a1.multiselect(
+                "Members that must be present", strains_in,
+                default=[f for f in partner_fungi if f in strains_in],
+                key="syncom_rank_anchors",
+                help="A fungal anchor, or a strain the project is committed to.",
+            )
+            max_size_in = a2.slider("Largest community to consider", 2, 6, 4, key="syncom_rank_size")
+            if not objectives_in:
+                st.caption("Choose at least one function to rank the alternatives.")
+            else:
+                ranked_in = community_ranking.rank_communities(
+                    {**user_bank, "threshold": threshold_in}, objectives_in,
+                    anchors=anchors_in, max_size=max_size_in,
+                )
+                if ranked_in["reason"]:
+                    st.warning(ranked_in["reason"])
+                if ranked_in["rows"]:
+                    st.dataframe(
+                        pd.DataFrame([{
+                            "rank": row["rank"],
+                            "members": ", ".join(row["members"]),
+                            "score": row["score"],
+                            "functions delivered (%)": row["function_coverage_percent"],
+                            "pairs with evidence (%)": row["interaction_evidence_percent"],
+                            "below threshold": row["below_threshold"],
+                            "not measured": row["not_measured"],
+                            "untested pairs": row["untested_pairs"],
+                        } for row in ranked_in["rows"][:25]]),
+                        hide_index=True, width="stretch",
+                    )
+                    st.caption(
+                        "%d combination(s) examined: %s. Score = 60%% function coverage, 25%% observed "
+                        "compatibility, 15%% score strength; a community holding a pair measured as "
+                        "inhibiting is not offered at all."
+                        % (ranked_in["evaluated"],
+                           "the whole space, so this ranking is complete" if ranked_in["exhaustive"]
+                           else "a bounded search, so this is not a proof that no better community exists")
+                    )
 
 with tabs[2], st.expander("Community-aware chassis selection: which SynCom member should be edited?", expanded=True):
     st.write(

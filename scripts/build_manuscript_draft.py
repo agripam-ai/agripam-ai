@@ -56,9 +56,9 @@ WINDOWS = {
         "Orient the user; show why a PAM alone is not enough; a ten-step project plan",
         "Choices on screen", "On-screen plan"),
     "SynCom candidate bank": (
-        "Community design, gap analysis, chassis ranking; native-bank evidence and PAM reference panels",
+        "Community design, ranked community alternatives, gap analysis, chassis ranking; native-bank evidence and PAM reference panels",
         "Bank workbook (strains, traits, compatibility)",
-        "Community, gaps, chassis ranking, robustness, results workbook"),
+        "Ranked alternative communities, the chosen community, gaps, chassis ranking, robustness, results workbook"),
     "Genome evaluation": (
         "The chosen chassis from assembly to ranked edit sites and a multi-objective design portfolio",
         "FASTA, reads or NCBI accession; optional mobile-element reference",
@@ -216,7 +216,7 @@ def build() -> str:
     add("The software does not assume a PAM. For a native system, the discovery step tests all 64 three-base motifs against the protospacers matched by the organism's own spacers, corrects for multiple testing, and reports only motifs with enough observations; it never falls back to a default motif. For introduced editors it scans fixed, published motifs: SpCas9 (NGG), Cas12a (TTTV) and dCas9 for CRISPRi (NGG). "
         "The 5′-TTC motif reported below is the output of the native inference for the P. polymyxa reference panel, not a property assumed for every isolate; the dedicated 5′-TTC designer and scan are conveniences for that result, and a different isolate must be analysed on its own spacer evidence. Isolates with no detected CRISPR-Cas system receive only the introduced-editor scans.\n")
     add("### Reproducibility, testing and performance\n")
-    add(f"Random procedures use a fixed seed (42); outputs carry SHA-256 checksums and version records; a reproducibility contract in window 7 lists the commands that rebuild every result. The automated suite ({sb['suite'].lower()}) covers the scoring rules, file parsers, construct screens and target scanning, and one end-to-end interface test drives the genome window as a user would and checks the result on screen; the interface layer is still tested less thoroughly than the library. "
+    add(f"Random procedures use a fixed seed (42); outputs carry SHA-256 checksums and version records; a reproducibility contract in window 7 lists the commands that rebuild every result. The automated suite ({sb['suite'].lower()}) covers the scoring rules, file parsers, construct screens and target scanning, and two end-to-end interface tests drive the application as a user would: one evaluates a genome in window 3 and checks the result, the other loads a bank workbook in window 2, asks for ranked community alternatives and reads the table back, so a library module that stopped being reachable from the interface would fail the suite on screen; the interface layer is still tested less thoroughly than the library. "
         f"Timings on {sb['machine']} were: reading the 35-strain bank and assembling a community with a 2,000-weighting robustness check, about 0.01 s; assembling and screening a reporter construct with 750-bp arms, about 0.002 s; the leave-one-group-out PAM stability check, about 1 s; scanning a 1 Mb genome for 5′-TTC targets, {sb['scan1']:.1f} s, and a 5 Mb genome, {sb['scan5']:.1f} s ({sb['cand5']}); and a SpCas9 (NGG) scan of 1 Mb, {sb['spcas']['seconds']:.1f} s ({sb['spcas']['note']}). "
         f"Time grows roughly linearly with genome length, so the interactive scans are practical for bacterial genomes.\n")
     add("### Design choices\n")
