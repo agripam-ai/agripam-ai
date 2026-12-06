@@ -53,7 +53,7 @@ def main() -> None:
 
     for ax in axes:
         ax.spines[["top", "right"]].set_visible(False); ax.grid(axis="y", alpha=.18); ax.tick_params(labelsize=8)
-    fig.suptitle("AgriPAM-AI validation: performance, heterogeneity and leakage controls", x=.055, ha="left",
+    fig.suptitle("AgriPAM validation: performance, heterogeneity and leakage controls", x=.055, ha="left",
                  fontsize=15, fontweight="bold", color=navy)
     fig.text(.055, .005, "Frozen predictions; deposited outcomes joined afterward. No panel represents B26 wet-lab validation.", fontsize=8, color=gray)
     fig.tight_layout(rect=[0.03, .045, 1, .92])

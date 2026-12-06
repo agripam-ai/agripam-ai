@@ -1,4 +1,4 @@
-"""Transparent multi-objective candidate ranking for RhizoForge-Select.
+"""Transparent multi-objective candidate ranking for AgriPAM.
 
 Scores are decision-support heuristics, not estimates of editing efficiency.
 Every component is retained in the output so a user can audit the ranking.

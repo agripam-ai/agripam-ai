@@ -101,7 +101,11 @@ class CoreTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         sequence = "ATG" + "GCT" * 800 + "TAA"
         work, manifest = run_genome_workflow(">contig\n" + sequence, "test", root, include_heavy=False)
-        self.assertEqual(manifest["product"], "RhizoForge-Select")
+        self.assertEqual(manifest["product"], "AgriPAM")
+        # Kept, most recent first, so a package made before either rename
+        # can be matched to one made after it.
+        self.assertEqual(manifest["former_products"],
+                         ["AgriPAM-AI", "RhizoForge-Select"])
         self.assertTrue((work / "pipeline_status.tsv").exists())
         if not (work / "proteins.faa").exists():
             status = (work / "pipeline_status.tsv").read_text()

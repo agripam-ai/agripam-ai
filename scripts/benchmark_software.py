@@ -78,7 +78,17 @@ def main():
     t0 = time.perf_counter()
     r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], cwd=ROOT, capture_output=True, text=True)
     tail = (r.stderr or r.stdout).strip().splitlines()
-    add("Full test suite", round(time.perf_counter() - t0, 3), next((l for l in reversed(tail) if l.startswith("Ran ")), ""))
+    ran = next((l for l in reversed(tail) if l.startswith("Ran ")), "")
+    # The suite's size and timing are quoted in the paper as evidence that the
+    # software is tested. Reporting them from a red run would turn a broken
+    # suite into a reproducibility claim, so refuse to record anything unless
+    # the run actually passed.
+    if r.returncode != 0 or not ran:
+        print("\n".join(tail[-25:]), file=sys.stderr)
+        raise SystemExit(
+            "the test suite did not pass, so there is no suite figure to put "
+            "in the manuscript: fix the tests, then re-run this benchmark")
+    add("Full test suite", round(time.perf_counter() - t0, 3), ran)
     # 5. size of the code base
     def lines(pattern_dirs):
         total = 0

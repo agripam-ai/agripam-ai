@@ -1,6 +1,6 @@
 # External validation protocol
 
-AgriPAM-AI separates model development, retrospective external validation and prospective validation.
+AgriPAM separates model development, retrospective external validation and prospective validation.
 
 1. Register the deposited dataset, publication, version and checksum.
 2. Normalize guide sequence, organism, genome/strain, experimental condition and measured outcome without generating predictions.
@@ -27,7 +27,7 @@ GSE196911 / Zenodo 10.5281/zenodo.10262866 is registered as the primary public r
 
 ## Cross-chassis transfer benchmark
 
-Hawkins et al. (2020; DOI 10.1016/j.cels.2020.09.009; SRA PRJNA574461) measured the same GFP-targeting CRISPRi library in *E. coli* and *B. subtilis*. The authors' public `mismatch_crispri/gfpdata` release contains 33 fully matched parent guides and their single- and double-mismatch derivatives, with two biological replicate files per chassis. AgriPAM-AI reconstructs each fully matched parent measurement from the released variant-to-parent map, averages the two *E. coli* replicates, writes and checksums those values as frozen transfer scores, and only then joins the separately written *B. subtilis* replicate means by guide ID.
+Hawkins et al. (2020; DOI 10.1016/j.cels.2020.09.009; SRA PRJNA574461) measured the same GFP-targeting CRISPRi library in *E. coli* and *B. subtilis*. The authors' public `mismatch_crispri/gfpdata` release contains 33 fully matched parent guides and their single- and double-mismatch derivatives, with two biological replicate files per chassis. AgriPAM reconstructs each fully matched parent measurement from the released variant-to-parent map, averages the two *E. coli* replicates, writes and checksums those values as frozen transfer scores, and only then joins the separately written *B. subtilis* replicate means by guide ID.
 
 Across the 33 sequence-matched guides, the *E. coli* transfer score has Spearman rho = 0.4525 against the held-out *B. subtilis* activity. A 2,000-resample guide bootstrap gives a 95% interval of 0.0876–0.7223, and a 2,000-permutation two-sided test gives empirical p = 0.0090. Replicate agreement is rho = 0.8222 in *E. coli* and rho = 0.9873 in *B. subtilis*. The top 20% ranked in *E. coli* has mean *B. subtilis* activity 0.0394 units above the all-guide mean.
 
@@ -37,7 +37,7 @@ Reproduction uses `scripts/prepare_hawkins2020_cross_species_validation.py`. Raw
 
 ## crisprHAL TevSpCas9 predefined released holdout
 
-The crisprHAL repository provides separate TevSpCas9 training and testing tables for a bacterial activity model. AgriPAM-AI uses this split as a third benchmark with deliberately narrower language: it is a predefined guide-level holdout from one study and one *C. rodentium* chassis, not an external-study or held-out-genome validation.
+The crisprHAL repository provides separate TevSpCas9 training and testing tables for a bacterial activity model. AgriPAM uses this split as a third benchmark with deliberately narrower language: it is a predefined guide-level holdout from one study and one *C. rodentium* chassis, not an external-study or held-out-genome validation.
 
 `scripts/prepare_crisprhal_released_holdout.py` validates each 37-nt context, writes the 5,049 test sequences and outcomes to separate files, fits an interpretable ridge model using only the 20,195 released training guides, selects regularization by five-fold training-only cross-validation, freezes and checksums test predictions, and only then joins the held-out activities. There are zero exact 37-nt sequence overlaps between the released training and test tables.
 

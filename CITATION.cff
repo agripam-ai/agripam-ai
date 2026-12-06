@@ -1,15 +1,18 @@
 cff-version: 1.2.0
-message: "If you use AgriPAM-AI, please cite the archived software release below."
-title: "AgriPAM-AI: auditable design support for agricultural microbial communities and genome editing"
+message: "If you use AgriPAM, please cite the archived software release below."
+title: "AgriPAM: auditable design support for agricultural microbial communities and genome editing"
 type: software
 authors:
-  - name: "AgriPAM-AI team"
+  - name: "AgriPAM team"
 version: 1.0.0
 license: MIT
+# The repository and the live application keep the software's former name,
+# AgriPAM-AI, and serve this same software. These are the addresses the
+# manuscript cites, so they are not rewritten here.
 repository-code: "https://github.com/agripam-ai/agripam-ai"
 url: "https://agripam-ai.streamlit.app"
 abstract: >-
-  AgriPAM-AI is an open, evidence-aware workflow connecting agricultural
+  AgriPAM is an open, evidence-aware workflow connecting agricultural
   microbial-bank analysis, synthetic-community design, chassis selection,
   genome-editing assessment and screened construct design. Its outputs are
   computational decision-support results and do not establish editing activity.
@@ -19,4 +22,3 @@ keywords:
   - genome editing
   - CRISPR
   - bioinformatics
-

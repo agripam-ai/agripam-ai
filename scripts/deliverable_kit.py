@@ -260,7 +260,7 @@ def build_pptx(slides: list[Slide], path: Path, width_in, height_in):
         if s.notes:
             slide.notes_slide.notes_text_frame.text = s.notes
     props = prs.core_properties
-    props.author, props.last_modified_by, props.title = "", "", "AgriPAM-AI"
+    props.author, props.last_modified_by, props.title = "", "", "AgriPAM"
     props.comments, props.keywords = "", ""
     prs.save(str(path))
 

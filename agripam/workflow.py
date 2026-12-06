@@ -1,4 +1,4 @@
-"""Reproducible, tool-aware genome annotation workflow for RhizoForge-Select.
+"""Reproducible, tool-aware genome annotation workflow for AgriPAM.
 
 Every result records whether it came from a specialist external tool, a transparent
 screen, or was unavailable.  The workflow never converts a missing database into a
@@ -118,7 +118,7 @@ def _run(
 
         message = (
             f"External tool exceeded the {timeout}-second timeout. "
-            "RhizoForge continued with the remaining modules."
+            "AgriPAM continued with the remaining modules."
         )
 
         log.write_text(
@@ -128,7 +128,7 @@ def _run(
             + stdout
             + "\nSTDERR\n"
             + stderr
-            + "\n\nRHIZOFORGE\n"
+            + "\n\nAGRIPAM\n"
             + message
         )
 
@@ -141,13 +141,13 @@ def _run(
     except OSError as error:
         message = (
             f"External tool could not be executed: {error}. "
-            "RhizoForge continued with the remaining modules."
+            "AgriPAM continued with the remaining modules."
         )
 
         log.write_text(
             "COMMAND\n"
             + " ".join(command)
-            + "\n\nSTATUS\nEXECUTION_ERROR\n\nRHIZOFORGE\n"
+            + "\n\nSTATUS\nEXECUTION_ERROR\n\nAGRIPAM\n"
             + message
         )
 
@@ -403,10 +403,10 @@ def assemble_reads(read_paths: list[Path], technology: str, root: Path, out: Pat
 def run_genome_workflow(fasta_text: str, source: str, root: Path, include_heavy: bool = True,
                         mobile_reference_fasta: str | None = None) -> tuple[Path, dict]:
     """Run available modules in a temporary directory and return directory + manifest."""
-    work = Path(tempfile.mkdtemp(prefix="rhizoforge_"))
+    work = Path(tempfile.mkdtemp(prefix="agripam_"))
     genome = work / "genome.fna"
     records = _write_fasta(fasta_text, genome)
-    stages: list[Stage] = [Stage("input_validation", "complete", "RhizoForge FASTA validator", "genome.fna")]
+    stages: list[Stage] = [Stage("input_validation", "complete", "AgriPAM FASTA validator", "genome.fna")]
     qc_rows = genome_qc(records)
     _write_tsv(qc_rows, work / "genome_qc.tsv")
     qc_review = [str(row["check"]) for row in qc_rows if row["status"] == "review"]
@@ -727,7 +727,15 @@ def run_genome_workflow(fasta_text: str, source: str, root: Path, include_heavy:
                                 "method": stage.method,
                                 "uncertainty_or_next_action": stage.message or "Review output and validate experimentally."})
     _write_tsv(confidence_rows, work / "uncertainty_summary.tsv")
-    manifest = {"product": "RhizoForge-Select", "engine": "AgriPAM-AI", "source": source,
+    # ``former_products`` is carried, most recent first, so that a run
+    # package made before either rename and one made after can still be told
+    # apart and matched up. Both earlier names are in the open -- the public
+    # repository is still agripam-ai/agripam-ai and the competition
+    # deliverables shipped as AgriPAM-AI_* -- so dropping them from the
+    # manifest would make an old package unidentifiable.
+    manifest = {"product": "AgriPAM",
+                "former_products": ["AgriPAM-AI", "RhizoForge-Select"],
+                "source": source,
                 "run_timestamp_utc": datetime.now(timezone.utc).isoformat(), "summary": summary,
                 "stages": [asdict(s) for s in stages], "interpretation_boundary":
                 "Candidate neutral regions, editing-system hits and multi-objective scores are hypotheses, not validated functions, efficiencies or safe insertion sites.",
@@ -743,7 +751,7 @@ def run_genome_workflow(fasta_text: str, source: str, root: Path, include_heavy:
 
 
 def zip_results(directory: Path) -> bytes:
-    archive = directory / "rhizoforge_select_results.zip"
+    archive = directory / "agripam_results.zip"
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
         for path in sorted(directory.rglob("*")):
             if path.is_file() and path != archive:

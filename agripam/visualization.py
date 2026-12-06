@@ -1,4 +1,4 @@
-"""Reusable visualizations for RhizoForge-Select genomic target exploration."""
+"""Reusable visualizations for AgriPAM genomic target exploration."""
 
 from __future__ import annotations
 
@@ -182,7 +182,7 @@ def build_target_explorer(
     <div class="frame">
     <svg viewBox="0 0 1200 500"
          role="img"
-         aria-label="RhizoForge genomic target explorer">
+         aria-label="AgriPAM genomic target explorer">
 
       <text x="60" y="45" class="title">
         Genomic Target Explorer
@@ -435,7 +435,7 @@ def build_strategy_map(
     <div class="frame">
     <svg viewBox="0 0 1200 620"
          role="img"
-         aria-label="RhizoForge editing strategy map">
+         aria-label="AgriPAM editing strategy map">
 
       <text x="50" y="42" class="title">
         Genome-informed Editing Strategy Map

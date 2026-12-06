@@ -1,4 +1,4 @@
-# RhizoForge-Select full genome workflow
+# AgriPAM full genome workflow
 
 ## Inputs
 
@@ -61,7 +61,7 @@ Run:
 ./scripts/run_full_app.zsh --server.port 8502
 ```
 
-By default the environment is installed at `.envs/rhizoforge-select` inside the project. Set `RHIZOFORGE_ENV_PREFIX` to use another location.
+By default the environment is installed at `.envs/agripam` inside the project. Set `AGRIPAM_ENV_PREFIX` to use another location.
 This no-space prefix is required because several Bioconda command launchers do
 not support environment paths containing spaces. The project itself remains in
 its original directory.
@@ -73,7 +73,7 @@ manifest. Missing modules remain visible in `pipeline_status.tsv`.
 ## Strain-specific PAM discovery
 
 Upload a versioned phage, plasmid or mobile-element FASTA collection together
-with the host genome and enable specialist analyses. RhizoForge-Select extracts
+with the host genome and enable specialist analyses. AgriPAM extracts
 spacers from CRISPRCasTyper, searches both reference orientations for exact
 full-length protospacer matches, retrieves the normalized 5′ adjacent triplet,
 and exports:

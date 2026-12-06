@@ -1,4 +1,4 @@
-"""Judge-facing AgriPAM-AI demonstration application."""
+"""Judge-facing AgriPAM demonstration application."""
 
 from __future__ import annotations
 
@@ -19,8 +19,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from agripam.core import analyze_ttc_genome, parse_fasta, read_pam_scores, scan_ttc_targets, score_pam  # noqa: E402
-from agripam.editor_targeting import EDITOR_PRESETS, scan_editor_targets  # noqa: E402
-from agripam.knowledgebase import delete_records, merge_records, with_record_ids  # noqa: E402
 from agripam.ncbi import download_genome_fasta, get_assembly_identity, validate_assembly_accession  # noqa: E402
 from agripam.mobile_references import build_tiered_mobile_reference  # noqa: E402
 from agripam.workflow import assemble_reads, read_gff, run_genome_workflow, tool_inventory, zip_results  # noqa: E402
@@ -28,19 +26,15 @@ from agripam.validation import ValidationConfig, evaluate_ablations, evaluate_pr
 from agripam.visualization import build_editor_target_explorer, build_introduced_editor_funnel, build_strategy_map, build_target_explorer  # noqa: E402
 
 
-st.set_page_config(page_title="AgriPAM-AI", page_icon="🧬", layout="wide")
-st.title("AgriPAM-AI")
-st.caption("From a tested microbial bank to a designed community and its first edit")
-st.markdown(
-    "<div style='display:flex; flex-wrap:wrap; gap:0.5rem; margin:0.2rem 0 0.6rem 0;'>"
-    + "".join(
-        f"<span style='background:#E6F3EC; color:#0E3B36; border:1px solid #BFE3D0; border-radius:999px; "
-        f"padding:0.3rem 0.9rem; font-size:1.05rem; font-weight:650;'>{step}</span>"
-        for step in ["1 Bank", "2 Community", "3 Chassis", "4 Target", "5 Construct", "6 Tracker"]
-    )
-    + "</div>",
-    unsafe_allow_html=True,
-)
+st.set_page_config(page_title="AgriPAM", page_icon="🧬", layout="wide")
+brand_col, title_col = st.columns([1, 5], vertical_alignment="center")
+with brand_col:
+    seal_path = ROOT / "figures" / "branding" / "university_of_jinan_seal.png"
+    if seal_path.exists():
+        st.image(str(seal_path), width=240)
+with title_col:
+    st.title("AgriPAM")
+    st.caption("University of Jinan • AI-guided, chassis-aware genome-editing design")
 st.markdown(
     "<p style='font-size:1.35rem; font-weight:650; color:#135EA8; margin:0.35rem 0 1rem 0;'>"
     "AI-guided, chassis-aware CRISPR genome-editing design for agricultural microbial synthetic communities"
@@ -83,7 +77,7 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.info("AgriPAM-AI links the choice of community, the member to edit, the editing target and the construct in one auditable workflow.")
+st.info("AgriPAM was called RhizoForge-Select for the competition and AgriPAM-AI in the released deliverables and the public repository (github.com/agripam-ai/agripam-ai). All three names refer to this same software; \"AgriPAM\" is the one used in the manuscript and in the Python package.")
 
 with st.sidebar:
     text_size = st.radio("Text size", ["Normal", "Large", "Extra large"], index=1, horizontal=True, key="text_size",
@@ -206,20 +200,29 @@ def load_host_aware_reference(organism: str) -> tuple[str | None, dict]:
 TAB_NAMES = [
     "Start here",
     "Genome evaluation",
-    "SynCom evidence examples",
-    "Microbial bank & SynCom design",
+    "SynCom candidate bank",
+    "Agricultural editing knowledgebase",
     "Software & reproducibility",
     "External validation",
     "Parts & constructs",
 ]
+# The order the work is actually done in. The community comes before the
+# genome on purpose: the point of this software is that the chassis is chosen
+# by what the community needs -- compatibility, biosafety, dispensability --
+# and only then is that organism's genome scanned for targets. Putting the
+# genome window first invited the opposite order, choosing an organism and
+# then designing guides, which is the practice this workflow is meant to
+# replace. Codewise nothing moves: TAB_NAMES above is the positional order the
+# body of the script still refers to, and this list only decides where each
+# tab appears on screen.
 DISPLAY_ORDER = [
-    "Start here",
-    "Microbial bank & SynCom design",
-    "SynCom evidence examples",
-    "Genome evaluation",
-    "Parts & constructs",
-    "External validation",
-    "Software & reproducibility",
+    "Start here",                            # orient, and plan the project
+    "SynCom candidate bank",                 # what to combine, and what to edit
+    "Genome evaluation",                     # that chassis: targets, PAM, defences
+    "Agricultural editing knowledgebase",    # what is known about editing it
+    "Parts & constructs",                    # build and screen the construct
+    "External validation",                   # check predictions against others' data
+    "Software & reproducibility",            # versions, seeds, checksums
 ]
 _displayed = st.tabs(DISPLAY_ORDER)
 tabs = [_displayed[DISPLAY_ORDER.index(name)] for name in TAB_NAMES]
@@ -228,7 +231,7 @@ with tabs[0]:
     st.header("From target organism to validated edit")
     st.info(
         "Begin here. This roadmap explains everything required for a defensible microbial editing project and "
-        "shows which decisions belong to AgriPAM-AI and which require laboratory confirmation.",
+        "shows which decisions belong to AgriPAM and which require laboratory confirmation.",
         icon=":material/info:",
     )
     st.subheader("Interactive CRISPR learning model")
@@ -441,89 +444,79 @@ with tabs[0]:
             "the bacterium's native CRISPR system."
         )
 
-    st.subheader("Editing route selector")
-    st.write(
-        "AgriPAM-AI evaluates several routes separately. The preferred route must be able to create the intended "
-        "effect while preserving essential agricultural, developmental and community-complementarity functions. "
-        "A PAM elsewhere in the genome is irrelevant unless editing at that site can produce the intended effect."
-    )
-    start_route_table = pd.DataFrame([
-        {"Route": "Native Type I-C candidate", "PAM or target rule": "Usually a 5′ PAM; TTC is the current P. polymyxa hypothesis", "Action": "Cascade recognition followed by Cas3 interference", "When it can be preferred": "The isolate has an intact, active and deliverable strain-specific locus"},
-        {"Route": "SpCas9", "PAM or target rule": "NGG adjacent to the intended DNA target", "Action": "DNA cleavage", "When it can be preferred": "A unique target and compatible repair route are available"},
-        {"Route": "dCas9 / CRISPRi", "PAM or target rule": "NGG in a useful promoter or transcriptional region", "Action": "Repression without DNA cleavage", "When it can be preferred": "Reversible regulation is safer or more appropriate than a permanent edit"},
-        {"Route": "Cas12a / Cpf1", "PAM or target rule": "Typically TTTV; variant-specific", "Action": "Staggered DNA cleavage", "When it can be preferred": "A suitable target and supported delivery route are available"},
-        {"Route": "Alternative or insertion route", "PAM or target rule": "Variant-specific PAM, regulatory site or validated neutral locus", "Action": "Alternative targeting, regulation or function insertion", "When it can be preferred": "The intended locus lacks a useful PAM or the objective is to add a missing benefit"},
-    ])
-    st.dataframe(start_route_table, hide_index=True, width="stretch")
-    st.caption(
-        "Ranking order: preserve required functions; match the biological objective; require a correctly positioned "
-        "target; evaluate guide uniqueness and off-target risk; then assess delivery, defence, repair and controls. "
-        "PAM compatibility indicates computational targetability, not successful editing."
-    )
-
     st.divider()
-    current_project_brief = st.session_state.get("project_brief", {})
-    editing_objective = str(current_project_brief.get("modification", "Not yet defined"))
-    phenotype_readout = str(current_project_brief.get("readout", ""))
-    if editing_objective != "Not yet defined" or phenotype_readout:
-        st.info(
-            f"Active bank-derived design: **{editing_objective}**; primary readout: "
-            f"**{phenotype_readout or 'not selected'}**. Change this after the SynCom gap and chassis ranking."
+    st.subheader("Plan your target-organism project")
+    objective_col, readout_col = st.columns(2)
+    with objective_col:
+        editing_objective = st.selectbox(
+            "Intended modification",
+            ["Not yet defined", "Gene deletion", "Gene insertion", "Sequence replacement", "Point mutation", "CRISPR interference (repression)", "Gene activation"],
+            key="editing_objective",
+            help="Define the biological change before guide or construct design.",
         )
-    bank_ranked = bool(st.session_state.get("syncom_result"))
-    design_ready = bool(st.session_state.get("design_handoff"))
+    with readout_col:
+        phenotype_readout_choice = st.selectbox(
+            "Primary measurable readout",
+            [
+                "Not yet selected",
+                "Fluorescence reporter",
+                "Antifungal inhibition",
+                "Antibacterial inhibition",
+                "Phosphate solubilization",
+                "Nitrogen transformation",
+                "Siderophore production",
+                "Lipopeptide or metabolite production",
+                "Hydrolytic-enzyme activity",
+                "Root colonization",
+                "Growth or fitness",
+                "Transformation or editing efficiency",
+                "Other — specify",
+            ],
+            key="phenotype_readout_choice",
+            help="Select the main quantitative measurement that would indicate whether the design worked.",
+        )
+        if phenotype_readout_choice == "Other — specify":
+            phenotype_readout = st.text_input(
+                "Describe the other measurable readout",
+                key="phenotype_readout_other",
+                placeholder="Enter a measurable phenotype and, if possible, its unit",
+            ).strip()
+        elif phenotype_readout_choice == "Not yet selected":
+            phenotype_readout = ""
+        else:
+            phenotype_readout = phenotype_readout_choice
     genome_ready = bool(st.session_state.get("full_workflow"))
     objective_ready = editing_objective != "Not yet defined" and bool(phenotype_readout.strip())
     roadmap_steps = [
-        ("1. Update the plant-associated microbial bank", "Enter laboratory/field-validated agricultural traits, pairwise compatibility and biosafety evidence.", "Provides the measured evidence base; missing measurements remain unknown.", "Bank analysis available" if bank_ranked else "Upload the microbial-bank workbook"),
-        ("2. Build and rank a candidate SynCom", "Choose members manually or let the software assemble a compatible community.", "Ranks communities and members from measured traits, compatibility, redundancy and safety.", "Ranked" if bank_ranked else "Run SynCom analysis"),
-        ("3. Compare shared, unique and missing functions", "Identify functions supplied redundantly, supplied by only one member, or absent.", "Calculates coverage and functional gaps without treating unmeasured traits as absent.", "Calculated" if bank_ranked else "Requires SynCom analysis"),
-        ("4. Define the function to add or regulate", "Select a detected gap or specify another agricultural objective and measurable readout.", "Carries the objective into genome and construct design.", "Defined" if design_ready else "Choose after gap analysis"),
-        ("5. Select the target community member", "Accept the top-ranked editable chassis or select another eligible member using biological knowledge.", "Favors members whose existing functions are covered elsewhere and excludes biosafety holds.", "Selected" if design_ready else "Choose from the chassis ranking"),
-        ("6. Verify the selected member and its exact genome", "Provide the selected isolate's assembly or reads and confirm its identity and annotation.", "Builds an auditable, strain-specific genome analysis.", "Genome analysed" if genome_ready else "Run Genome evaluation"),
-        ("7. Assess native and introduced editing feasibility", "Evaluate native CRISPR components, PAM evidence, introduced editors, repair and delivery barriers.", "Compares native evidence, Cas9/dCas9, Cas12a and supported alternatives.", "Evaluated" if genome_ready else "Requires the exact genome"),
-        ("8. Protect beneficial and developmental functions", "Reject unintended targets overlapping agricultural, growth/development or user-protected functions.", "Applies annotation-based exclusion before route and target ranking.", "Applied during target ranking"),
-        ("9. Rank the editing route and target", "Match the intended modification to a unique, correctly positioned and deliverable target.", "Produces an objective-aware route table and candidate ranking.", "Available after genome analysis"),
-        ("10. Build the construct and controls", "Select the required parts, repair/regulatory strategy and parental, negative and comparator controls.", "Checks constructs and creates a traceable experiment tracker.", "Experimental design"),
-        ("11. Confirm genotype and intended function", "Sequence-confirm the edit and measure the selected agricultural readout.", "Links results to the selected construct and prediction.", "Wet-lab validation"),
-        ("12. Recheck fitness and SynCom compatibility", "Confirm that the edited member retains acceptable growth, beneficial functions and community behavior.", "Returns measured evidence to the decision record.", "Wet-lab/community validation"),
+        ("1. Define the objective", "Specify deletion, insertion, replacement, repression or activation and its quantitative phenotype.", "Records the objective and connects it to candidate ranking.", "Specified" if objective_ready else "User input required"),
+        ("2. Verify the strain and genome", "Confirm strain identity, assembly quality, annotation and the exact target sequence.", "Processes FASTA, reads or an NCBI assembly into an auditable genome package.", "Genome analysed" if genome_ready else "Run Genome evaluation"),
+        ("3. Choose a compatible editing system", "Assess a native or introduced nuclease, recombinase, integrase or alternative editing route.", "Screens system components and compares literature-supported alternatives.", "Evaluate after genome analysis"),
+        ("4. Identify a compatible target", "Establish the PAM or targeting rule, guide uniqueness, position and gene consequence.", "Ranks supported sites and maps them to annotated genes.", "Evaluate after PAM evidence"),
+        ("5. Define the repair strategy", "Choose an appropriate repair template or a regulatory strategy such as CRISPRi.", "Reports repair-machinery indicators, compatibility and limitations.", "Experimental design required"),
+        ("6. Establish delivery", "Select a strain-compatible delivery, expression and selection architecture.", "Flags restriction, defence and plasmid-compatibility barriers.", "Strain-specific SOP required"),
+        ("7. Evaluate defence barriers", "Assess restriction–modification and other systems acting against incoming DNA.", "Runs available defence and restriction-system analyses.", "Evaluate after genome analysis"),
+        ("8. Define experimental controls", "Include parental, no-guide/delivery-only, positive and lower-ranked comparator controls.", "Generates a control-oriented results template.", "Approve before experiment"),
+        ("9. Confirm the genotype", "Verify the target locus, edit junctions, sequence and construct loss or persistence.", "Links confirmation records to the selected candidate.", "Wet-lab confirmation required"),
+        ("10. Validate function and safety", "Measure fitness, intended phenotype, preservation of beneficial functions and non-target effects.", "Links measurements to predictions for evidence updating.", "Wet-lab validation required"),
     ]
-    completed_foundations = int(bank_ranked) + int(design_ready or objective_ready) + int(genome_ready)
-    st.progress(
-        completed_foundations / 3,
-        text=f"Bank-to-edit foundations completed: {completed_foundations}/3 (bank ranking, design decision, exact genome)",
+    for title, requirement, contribution, status in roadmap_steps:
+        with st.expander(f"{title} — {status}", expanded=title.startswith("1.")):
+            st.markdown(f"**What is required:** {requirement}")
+            st.markdown(f"**AgriPAM contribution:** {contribution}")
+            st.markdown(f"**Current status:** {status}")
+    completed_foundations = int(objective_ready) + int(genome_ready)
+    st.progress(completed_foundations / 2, text=f"Computational preparation foundations completed: {completed_foundations}/2")
+    st.markdown(
+        "**Decision chain:** verified genome → compatible editing route → target and PAM → delivery → "
+        "repair → sequence confirmation → phenotype and safety validation"
     )
-    with st.expander("View the complete bank-to-edit project roadmap", expanded=False):
-        for stage, required, contribution, status in roadmap_steps:
-            st.markdown(f"**{stage} — {status}**  \n{required}  \n*Software role:* {contribution}")
     st.caption(
-        "AgriPAM-AI supports evidence collection and design prioritization. Delivery, successful editing, "
+        "AgriPAM supports evidence collection and design prioritization. Delivery, successful editing, "
         "phenotype and safety require an approved strain-specific procedure and physical validation."
     )
 
 with tabs[1]:
     st.header("Genome-to-design workspace")
-    active_design = st.session_state.get("design_handoff")
-    project_brief = st.session_state.get("project_brief", {})
-    if project_brief.get("modification") != "Not yet defined" or project_brief.get("readout"):
-        st.info(
-            f"**Project definition carried forward:** {project_brief.get('modification', 'not defined')}; "
-            f"primary validation readout: **{project_brief.get('readout') or 'not selected'}**."
-        )
-    if active_design:
-        st.success(
-            f"**Active SynCom design:** community {', '.join(active_design.get('community', []))}; "
-            f"selected chassis **{active_design.get('chassis', 'not selected')}**; "
-            f"objective **{active_design.get('objective', 'not defined')}**."
-        )
-        st.caption(
-            "Provide the exact selected-isolate genome below. AgriPAM-AI will compare native evidence, "
-            "SpCas9/dCas9 NGG sites and Cas12a TTTV sites, map candidates to genes and neutral regions, "
-            "and preserve the functions marked as protected. A related-species reference cannot confirm isolate targets."
-        )
-        if st.button("Clear SynCom design handoff", key="clear_design_handoff"):
-            del st.session_state["design_handoff"]
-            st.rerun()
     st.info(
         "This workspace analyzes the genome supplied below. Its outputs are separate "
         "from the fixed comparative P. polymyxa reference study shown in the other tabs.",
@@ -539,10 +532,19 @@ with tabs[1]:
         st.dataframe(inventory, hide_index=True, width="stretch")
         st.caption("Unavailable modules are reported as unavailable—not as absent biological systems.")
 
-    source_mode = st.segmented_control(
+    # A horizontal radio rather than st.segmented_control. Streamlit's own
+    # AppTest harness cannot read a single-select ButtonGroup: it treats the
+    # widget's value as a list, iterates the selected label character by
+    # character, and then fails to find 'A' among the options
+    # (ValueError: content: "A" is not in list). That one widget made the
+    # end-to-end interface test unrunnable, so the whole interface layer went
+    # untested. A radio presents the same three choices, carries the same key
+    # and default, and is fully supported by the harness.
+    source_mode = st.radio(
         "Input source",
         ["Assembled FASTA", "Raw sequencing reads", "NCBI accession"],
-        default="Assembled FASTA",
+        index=0,
+        horizontal=True,
         key="genome_input_source",
         help=(
             "FASTA: a completed genome assembly. Raw reads: FASTQ files that must first be assembled. "
@@ -569,7 +571,7 @@ with tabs[1]:
             "Important: an NCBI assembly accession downloads only the uploaded organism’s "
             "assembled chromosomes/contigs. NCBI does not automatically supply the separate "
             "phage/plasmid/mobile-element sequences used for strain-specific PAM discovery. "
-            "AgriPAM-AI reads the organism and strain from NCBI metadata, then uses an "
+            "AgriPAM reads the organism and strain from NCBI metadata, then uses an "
             "installed mobile collection only when its host scope matches. Otherwise it requests "
             "a matching collection and reports PAM discovery as not run.",
             icon=":material/database:",
@@ -689,7 +691,7 @@ with tabs[1]:
                         raise ValueError("Upload the required FASTQ files.")
                     if not organism_name.strip():
                         raise ValueError("Enter the target organism name for the raw reads.")
-                    with tempfile.TemporaryDirectory(prefix="rhizoforge_reads_") as tmp:
+                    with tempfile.TemporaryDirectory(prefix="agripam_reads_") as tmp:
                         read_dir = Path(tmp)
                         paths = []
                         for upload in read_uploads:
@@ -936,7 +938,7 @@ with tabs[1]:
         # Editing Strategy Overview
         st.markdown("## Editing Strategy Overview")
         st.caption(
-            "AgriPAM-AI evaluates three distinct evidence layers: "
+            "AgriPAM evaluates three distinct evidence layers: "
             "genome-derived editing machinery, strain-specific targeting evidence, "
             "and introduced-editor targetability. None of these alone demonstrates "
             "experimental editing efficiency."
@@ -1082,7 +1084,7 @@ with tabs[1]:
         else:
             st.info(
                 "No strain-specific PAM currently passes the evidence threshold. "
-                "AgriPAM-AI therefore does not substitute TTC or another "
+                "AgriPAM therefore does not substitute TTC or another "
                 "reference PAM as strain-specific evidence."
             )
 
@@ -1250,167 +1252,6 @@ with tabs[1]:
         )
 
         if not introduced_targets_df.empty:
-            project_modification = str(project_brief.get("modification", "")).strip()
-            route_context_ready = bool(active_design) or project_modification not in ("", "Not yet defined")
-            if route_context_ready and not compatibility_df.empty:
-                st.markdown("### Objective-aware editing-route recommendation")
-                st.write(
-                    "This step connects the intended modification, selected community and chassis to the exact genome analysis. "
-                    "It compares introduced editors, removes candidates whose annotations overlap a function "
-                    "you asked to preserve, and prioritizes a route appropriate for the stated objective."
-                )
-
-                syncom_objective = str((active_design or {}).get("objective", "")).strip()
-                objective_text = "; ".join(
-                    value for value in (project_modification, syncom_objective) if value and value != "Not yet defined"
-                )
-                protected_functions = [
-                    str(value).strip()
-                    for value in (active_design or {}).get("protected_functions", [])
-                    if str(value).strip()
-                ]
-                ignored_terms = {
-                    "activity", "agricultural", "benefit", "function", "growth",
-                    "production", "plant", "preserve", "existing", "other",
-                }
-
-                def _design_terms(values):
-                    terms = set()
-                    for value in values:
-                        terms.update(
-                            token
-                            for token in re.findall(r"[a-z0-9]+", value.lower())
-                            if len(token) >= 4 and token not in ignored_terms
-                        )
-                    return terms
-
-                protected_terms = _design_terms(protected_functions)
-                objective_terms = _design_terms([objective_text])
-                route_candidates = introduced_targets_df.copy()
-                product_text = route_candidates.get(
-                    "product", pd.Series("", index=route_candidates.index)
-                ).fillna("").astype(str).str.lower()
-                user_protected_overlap = product_text.apply(
-                    lambda value: any(term in value for term in protected_terms)
-                )
-                growth_or_development_flag = ~route_candidates.get(
-                    "growth_relevance_screen", pd.Series("not flagged", index=route_candidates.index)
-                ).fillna("not flagged").astype(str).str.lower().isin(["", "not flagged"])
-                agricultural_function_flag = ~route_candidates.get(
-                    "agronomic_category_screen", pd.Series("not flagged", index=route_candidates.index)
-                ).fillna("not flagged").astype(str).str.lower().isin(["", "not flagged"])
-                route_candidates["protected_annotation_overlap"] = (
-                    user_protected_overlap | growth_or_development_flag | agricultural_function_flag
-                )
-                route_candidates["automatic_beneficial_gene_exclusion"] = (
-                    growth_or_development_flag | agricultural_function_flag
-                )
-                route_candidates["objective_annotation_match"] = product_text.apply(
-                    lambda value: any(term in value for term in objective_terms)
-                )
-                route_candidates["is_intergenic_candidate"] = route_candidates.get(
-                    "gene_relation", pd.Series("", index=route_candidates.index)
-                ).fillna("").astype(str).str.lower().str.contains("intergenic|uncalled", regex=True)
-                route_candidates["is_exact_unique"] = route_candidates.get(
-                    "exact_uniqueness", pd.Series("", index=route_candidates.index)
-                ).fillna("").astype(str).str.lower().eq("unique")
-                route_score_column = (
-                    "offtarget_adjusted_priority_score"
-                    if "offtarget_adjusted_priority_score" in route_candidates.columns
-                    else "guide_priority_score"
-                )
-                route_candidates["_route_score"] = pd.to_numeric(
-                    route_candidates.get(route_score_column, 0), errors="coerce"
-                ).fillna(0)
-
-                regulation_objective = any(
-                    term in objective_text.lower()
-                    for term in ("regulat", "repress", "activate", "expression", "preserve")
-                )
-                addition_objective = any(
-                    term in objective_text.lower()
-                    for term in ("add", "insert", "introduc", "missing", "benefit")
-                )
-                compatibility_lookup = {
-                    str(row.get("editor", "")): row
-                    for row in compatibility_df.to_dict("records")
-                }
-                route_rows = []
-                safe_candidate_sets = {}
-                for editor, group in route_candidates.groupby("editor", sort=False):
-                    editor = str(editor)
-                    unprotected = group.loc[~group["protected_annotation_overlap"]].copy()
-                    exact_unique = unprotected.loc[unprotected["is_exact_unique"]].copy()
-                    preferred_pool = exact_unique if not exact_unique.empty else unprotected
-                    if addition_objective:
-                        neutral_pool = preferred_pool.loc[preferred_pool["is_intergenic_candidate"]]
-                        if not neutral_pool.empty:
-                            preferred_pool = neutral_pool
-                    elif objective_terms:
-                        objective_pool = preferred_pool.loc[preferred_pool["objective_annotation_match"]]
-                        if not objective_pool.empty:
-                            preferred_pool = objective_pool
-                    preferred_pool = preferred_pool.sort_values("_route_score", ascending=False)
-                    safe_candidate_sets[editor] = preferred_pool
-                    compatibility = compatibility_lookup.get(editor, {})
-                    route_priority = float(preferred_pool["_route_score"].max()) if not preferred_pool.empty else -1
-                    if regulation_objective and editor == "dCas9/CRISPRi":
-                        route_priority += 25
-                    if not regulation_objective and editor == "dCas9/CRISPRi":
-                        route_priority -= 10
-                    if addition_objective:
-                        route_priority += min(20, 2 * int(preferred_pool["is_intergenic_candidate"].sum()))
-                    if str(compatibility.get("compatibility_tier", "")).startswith("computationally compatible"):
-                        route_priority += 10
-                    route_rows.append({
-                        "Editing route": editor,
-                        "PAM": compatibility.get("pam_rule", "not reported"),
-                        "Genome-wide sites": int(compatibility.get("pam_compatible_sites", len(group)) or 0),
-                        "Agricultural/development exclusions": int(group["automatic_beneficial_gene_exclusion"].sum()),
-                        "All protected-site exclusions": int(group["protected_annotation_overlap"].sum()),
-                        "Remaining exact-unique": int(len(exact_unique)),
-                        "Candidate neutral regions": int(unprotected["is_intergenic_candidate"].sum()),
-                        "Objective-annotation matches": int(unprotected["objective_annotation_match"].sum()),
-                        "Chassis assessment": compatibility.get("compatibility_tier", "unresolved"),
-                        "_priority": route_priority,
-                    })
-
-                route_summary = pd.DataFrame(route_rows).sort_values(
-                    ["_priority", "Remaining exact-unique"], ascending=[False, False]
-                ).reset_index(drop=True)
-                route_summary.insert(0, "Priority", range(1, len(route_summary) + 1))
-                best_editor = str(route_summary.iloc[0]["Editing route"])
-                best_pool = safe_candidate_sets.get(best_editor, pd.DataFrame())
-                st.success(
-                    f"Highest-priority computational route for **{(active_design or {}).get('chassis', 'the analysed chassis')}**: "
-                    f"**{best_editor}** for the objective **{objective_text or 'not defined'}**. "
-                    "This is a design recommendation, not a prediction of successful editing."
-                )
-                st.dataframe(
-                    route_summary.drop(columns=["_priority"]), hide_index=True, width="stretch"
-                )
-                if not best_pool.empty:
-                    top = best_pool.iloc[0]
-                    target_context = str(top.get("gene_relation", "unresolved"))
-                    target_product = str(top.get("product", "")).strip() or "no annotated product"
-                    st.markdown(
-                        f"**Top loaded candidate for this route:** `{top.get('contig', '')}:"
-                        f"{int(top.get('start', 0))}-{int(top.get('end', 0))}`; PAM "
-                        f"**{top.get('pam', 'NA')}**; context **{target_context}**; annotation "
-                        f"**{target_product}**. Inspect it in the candidate designer below before export."
-                    )
-                if protected_functions:
-                    st.caption(
-                        "Protected functions requested: " + ", ".join(protected_functions) + ". "
-                        "Exclusion here is based on annotation-keyword overlap. It cannot replace essential-gene, "
-                        "operon, promoter, polar-effect or phenotype analysis."
-                    )
-                st.warning(
-                    "A candidate intergenic site is not automatically a validated neutral insertion site. "
-                    "Confirm regulatory context, neighboring genes, operon structure, essentiality, off-targets, "
-                    "delivery and repair in the exact isolate before construct design."
-                )
-
             st.markdown("### Editing Strategy Candidate Designer")
             st.caption(
                 "Genome-wide target discovery → PAM compatibility → exact uniqueness → "
@@ -1739,7 +1580,7 @@ with tabs[1]:
             "Functional hits",
             f"{int(summary_full['functional_gene_hits']):,}" if product_annotations else "Unavailable",
             help=("Genes whose names or predicted products matched the agricultural-function categories used by "
-                  "AgriPAM-AI, including biocontrol, nutrient transformation, secretion, siderophore and "
+                  "AgriPAM, including biocontrol, nutrient transformation, secretion, siderophore and "
                   "colonization functions. These are annotation-supported candidates, not experimentally confirmed activities."),
         )
         m4.metric(
@@ -1884,16 +1725,16 @@ with tabs[1]:
             st.dataframe(pd.DataFrame(full["tables"].get("candidate_neutral_regions.tsv", [])), hide_index=True, width="stretch")
         st.download_button(
             "Download complete results package", full["bundle"],
-            file_name="rhizoforge_select_results.zip", mime="application/zip",
+            file_name="agripam_results.zip", mime="application/zip",
             type="primary", icon=":material/download:",
         )
 
 with tabs[3]:
-    st.header("Plant-associated microbial bank and SynCom design")
+    st.header("Agricultural Microorganism Editing Knowledgebase")
     st.info(
-        "Update the laboratory/field-tested microbial bank, build and rank a compatible SynCom, identify functional "
-        "gaps, and send the selected chassis and protected functions to genome design. The curated editing-evidence "
-        "catalogue on this screen supports the later route decision.",
+        "A strain-resolved evidence catalogue connecting agricultural microorganisms to published genome-editing "
+        "routes, PAM requirements, genome records and validation needs. It is separate from the fixed three-species "
+        "comparative study.",
         icon=":material/menu_book:",
     )
     st.warning(
@@ -1901,29 +1742,12 @@ with tabs[3]:
         "It means that the available evidence does not support that conclusion; an introduced nuclease, "
         "recombineering or another editing route may still be feasible."
     )
-    st.markdown("### 1. Add your microbial bank and rank the community")
-    st.write(
-        "Begin by adding the agricultural characteristics measured for your isolates and their pairwise "
-        "compatibility or antagonism results. AgriPAM-AI combines those observations with the current "
-        "knowledgebase to rank candidate SynCom members by agricultural contribution, functional coverage, "
-        "community compatibility, interaction evidence and project biosafety flags."
-    )
-    knowledgebase_bank_entry = st.container()
 
-    cohort_size = (
-        native_cohort["strain"].astype(str).str.strip().replace("", pd.NA).nunique()
-        if "strain" in native_cohort.columns else 0
-    )
-    with st.expander(
-        f"Microbial-bank native-system discovery registry — {cohort_size} isolates",
-        expanded=True,
-    ):
+    with st.expander("Thirty-isolate native-system discovery cohort", expanded=True):
         st.write(
-            "The count reflects the unique isolate codes currently in this discovery registry and updates "
-            "when registry records are added. Uploaded bank measurements support SynCom analysis separately; "
-            "new isolates require discovery records and analysis before results appear here. Priority helps "
-            "select candidates for sequencing and native-system validation; it does not establish that a "
-            "CRISPR-Cas system is present or active."
+            "This registry screens every submitted isolate while prioritizing the most promising candidates for "
+            "complete sequencing and native-system validation. Priority is a study-design recommendation, not a "
+            "claim that a CRISPR-Cas system is present or active."
         )
         if native_cohort.empty:
             st.info("The isolate cohort registry is not available.")
@@ -1964,74 +1788,27 @@ with tabs[3]:
                 "B34 is retained as a comparative reference member. Blank original measurements remain ‘Not measured’."
             )
 
-    st.subheader("Curated evidence database")
-    st.write(
-        "Upload reviewed CSV or TSV records from papers, patents or genome databases. If the database is empty, "
-        "the first valid upload initializes it. Later uploads add new records and update matching records; they "
-        "do not replace the rest of the database. A matching record has the same organism, strain, editing route "
-        "and source ID. Changes remain in this browser session."
-    )
-    if "agricultural_kb_records" not in st.session_state:
-        st.session_state["agricultural_kb_records"] = agricultural_kb.copy()
-    kb = st.session_state["agricultural_kb_records"].copy()
-
     imported_kb = st.file_uploader(
-        "Add reviewed records (TSV or CSV)",
+        "Add reviewed knowledgebase records (TSV or CSV)",
         type=["tsv", "csv"],
         key="agricultural_kb_import",
-        help="Use the downloadable table as the schema. Existing matching records are updated; all others remain.",
+        help=("Optional curator input. Use the downloadable table as the schema. Imported rows are added for this "
+              "browser session and remain distinguishable through their source and evidence fields."),
     )
-    upload_token = getattr(imported_kb, "file_id", None) if imported_kb is not None else None
-    if imported_kb is not None and upload_token != st.session_state.get("agricultural_kb_last_upload"):
+    kb = agricultural_kb.copy()
+    if imported_kb is not None:
         try:
             incoming_kb = pd.read_csv(imported_kb, sep="\t" if imported_kb.name.lower().endswith(".tsv") else ",", keep_default_na=False)
-            kb, merge_summary = merge_records(kb, incoming_kb, agricultural_kb.columns)
-            st.session_state["agricultural_kb_records"] = kb
-            st.session_state["agricultural_kb_last_upload"] = upload_token
-            st.session_state["agricultural_kb_notice"] = (
-                f"Upload applied: {merge_summary['added']} added, {merge_summary['updated']} updated and "
-                f"{merge_summary['unchanged']} unchanged. The database now contains {len(kb)} records."
-            )
-            st.rerun()
+            missing_kb_columns = [column for column in kb.columns if column not in incoming_kb.columns]
+            if missing_kb_columns:
+                st.error("The imported table is missing required columns: " + ", ".join(missing_kb_columns))
+            else:
+                kb = pd.concat([kb, incoming_kb[kb.columns]], ignore_index=True).drop_duplicates(
+                    subset=["organism", "strain", "editing_route", "source_id"], keep="last"
+                )
+                st.success(f"Added {len(incoming_kb)} curator-supplied record(s) to this session.")
         except Exception as error:
             st.error(f"The knowledgebase table could not be read: {error}")
-    if notice := st.session_state.pop("agricultural_kb_notice", None):
-        st.success(notice)
-
-    with st.expander("Delete database records", expanded=False):
-        if kb.empty:
-            st.info("The database is empty. Upload a valid CSV or TSV file to initialize it.")
-        else:
-            tagged_kb = with_record_ids(kb)
-            delete_labels = {
-                f"{row['organism']} — {row['strain']} — {row['editing_route']} — {row['source_id']}": row["record_id"]
-                for _, row in tagged_kb.iterrows()
-            }
-            selected_delete_labels = st.multiselect(
-                "Select records to delete",
-                list(delete_labels),
-                key="agricultural_kb_delete_selection",
-            )
-            d1, d2 = st.columns(2)
-            if d1.button(
-                "Delete selected records",
-                disabled=not selected_delete_labels,
-                key="agricultural_kb_delete_selected",
-            ):
-                ids_to_delete = [delete_labels[label] for label in selected_delete_labels]
-                st.session_state["agricultural_kb_records"] = delete_records(kb, ids_to_delete)
-                st.session_state["agricultural_kb_notice"] = f"Deleted {len(ids_to_delete)} selected record(s)."
-                st.rerun()
-            confirm_clear = d2.checkbox("Confirm full database clear", key="agricultural_kb_confirm_clear")
-            if d2.button(
-                "Clear full database",
-                disabled=not confirm_clear,
-                key="agricultural_kb_clear_all",
-            ):
-                st.session_state["agricultural_kb_records"] = kb.iloc[0:0].copy()
-                st.session_state["agricultural_kb_last_upload"] = None
-                st.session_state["agricultural_kb_notice"] = "The full database was cleared. The next valid upload will initialize it."
-                st.rerun()
 
     reviewed_dates = pd.to_datetime(kb.get("last_reviewed", pd.Series(dtype=str)), errors="coerce")
     latest_review = reviewed_dates.max()
@@ -2049,13 +1826,7 @@ with tabs[3]:
         placeholder="e.g. Bacillus, biocontrol, Cas9",
     )
     evidence_options = sorted(kb["evidence_level"].dropna().unique()) if not kb.empty else []
-    evidence_help = (
-        "Experimentally demonstrated: the cited strain was edited or regulated. "
-        "Computationally inferred: a genome-supported hypothesis awaiting testing. "
-        "Transferred evidence: findings from a related strain or taxon. "
-        "Unknown: reviewed sources do not support a conclusion. Evidence applies to the cited strain and route."
-    )
-    evidence_filter = f2.multiselect("Evidence level", evidence_options, default=evidence_options, help=evidence_help)
+    evidence_filter = f2.multiselect("Evidence level", evidence_options, default=evidence_options)
     source_options = sorted(kb["source_type"].dropna().unique()) if not kb.empty else []
     source_filter = f3.multiselect("Source type", source_options, default=source_options)
     f4, f5, f6 = st.columns(3)
@@ -2088,7 +1859,6 @@ with tabs[3]:
         column_config={
             "organism": st.column_config.TextColumn("Organism", pinned=True),
             "strain": st.column_config.TextColumn("Strain", pinned=True),
-            "evidence_level": st.column_config.TextColumn("Evidence level", help=evidence_help),
             "source_url": st.column_config.LinkColumn("Open evidence", display_text="Open source"),
             "pam_or_target_requirement": st.column_config.TextColumn("PAM / target requirement"),
             "pam_evidence": st.column_config.TextColumn("Meaning of PAM entry", width="large"),
@@ -2105,26 +1875,30 @@ with tabs[3]:
         icon=":material/download:",
     )
 
+    with st.expander("Evidence interpretation and update policy", expanded=True):
+        st.markdown(
+            """
+            - **Experimentally demonstrated:** the cited strain was edited or regulated using the stated route.
+            - **Computationally inferred:** genome evidence supports a hypothesis, but editing has not been demonstrated.
+            - **Transferred evidence:** a related strain or taxon supports feasibility; the target strain still requires testing.
+            - **Unknown:** no defensible conclusion is available from the reviewed sources.
+
+            The bundled release is a reviewed snapshot, not a universal census. New papers, patents and NCBI records must
+            pass curator review before they become evidence records. This prevents automatic searches from being presented
+            as verified biological facts. The update date records curation, not publication or database-release dates.
+            """
+        )
+
     with st.expander("Target-strain editing protocol planner", expanded=True):
         st.caption(
             "Select a literature-supported strain and route to generate a stage-gated experimental plan. "
             "Exact culture, transformation and selection parameters must come from the cited strain-specific method "
             "and your institutionally approved SOP."
         )
-        planning_design = st.session_state.get("design_handoff", {})
-        planning_species = str(planning_design.get("organism", "")).strip()
-        planning_kb = kb[
-            kb["organism"].astype(str).str.casefold().eq(planning_species.casefold())
-        ].copy() if planning_species else kb.iloc[0:0].copy()
-        if planning_design:
-            st.write(f"Selected member: **{planning_design.get('chassis', '')}**. Objective: **{planning_design.get('objective', '')}**.")
-        if planning_kb.empty:
-            st.info("Select a ranked community member first. A plan requires a reviewed editing record for its species; "
-                    "if none is available, establish strain identity, genome context and route evidence before planning. "
-                    "Fungal RNAi is an expression-silencing route and does not itself insert a missing gene.")
+        if kb.empty:
+            st.info("No knowledgebase record is available for protocol planning.")
         else:
-            st.caption("These are species-matched reference methods. Confirm applicability to your selected isolate and genome before use.")
-            protocol_options = planning_kb.apply(
+            protocol_options = kb.apply(
                 lambda row: f"{row['organism']} — {row['strain']} — {row['editing_route']}", axis=1
             ).tolist()
             selected_protocol_label = st.selectbox(
@@ -2132,7 +1906,7 @@ with tabs[3]:
                 protocol_options,
                 key="agricultural_protocol_record",
             )
-            selected_protocol = planning_kb.iloc[protocol_options.index(selected_protocol_label)]
+            selected_protocol = kb.iloc[protocol_options.index(selected_protocol_label)]
             protocol_steps = pd.DataFrame([
                 {"Step": 1, "Stage": "Define the biological objective", "Required action": "Specify the intended edit, measurable agricultural phenotype and functions that must be preserved.", "Output / decision gate": "Approved target-product profile and stop criteria."},
                 {"Step": 2, "Stage": "Confirm strain identity and genome", "Required action": "Verify strain provenance, assembly quality, taxonomic identity and the exact sequence of the intended locus.", "Output / decision gate": "Versioned genome and confirmed target locus."},
@@ -2155,7 +1929,7 @@ with tabs[3]:
             st.info(f"Record-specific validation recommendation: {selected_protocol['recommended_validation']}")
             st.link_button("Open the supporting source", str(selected_protocol["source_url"]), icon=":material/open_in_new:")
             protocol_markdown = "\n".join([
-                f"# AgriPAM-AI editing plan: {selected_protocol['organism']} {selected_protocol['strain']}",
+                f"# AgriPAM editing plan: {selected_protocol['organism']} {selected_protocol['strain']}",
                 "",
                 f"- Proposed route: {selected_protocol['editing_route']}",
                 f"- PAM or target requirement: {selected_protocol['pam_or_target_requirement']}",
@@ -2180,7 +1954,7 @@ with tabs[3]:
             st.download_button(
                 "Download selected step-by-step plan",
                 protocol_markdown.encode("utf-8"),
-                file_name="rhizoforge_target_strain_editing_plan.md",
+                file_name="agripam_target_strain_editing_plan.md",
                 mime="text/markdown",
                 icon=":material/download:",
             )
@@ -2210,14 +1984,11 @@ with tabs[4], st.expander("Editing-system modules and capabilities", expanded=Tr
     else:
         st.warning("Run a genome workflow first to populate system results and site-to-gene consequences.")
 
-with knowledgebase_bank_entry, st.expander("Upload your microbial bank and calculate the SynCom ranking", expanded=True):
+with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel workbook and get the ranking", expanded=True):
     st.write(
-        "Enter the tested strains in the Excel template: one row per bacterium or fungus, agricultural functions "
-        "scored from 0–5, blank values for measurements not performed, and the available pairwise interaction data. "
-        "After upload, the software can assemble a compatible community, identify missing functions and rank which "
-        "member is the most appropriate genome-editing chassis. The ranking separates measured evidence from missing "
-        "data and applies the project biosafety exclusions. Nothing is transmitted elsewhere; the workbook is analyzed "
-        "only in this application session."
+        "Enter your tested strains in the Excel template (one row per strain, bacterium or fungus, functions scored 0–5, blank = not tested), "
+        "upload it here, and the software assembles a compatible community of two or more components, finds its functional gaps and ranks which "
+        "member (bacterium or fungus) is the best genome-editing chassis. Fungi with function scores count as members; their compatibility with bacteria and with each other is checked. Nothing is uploaded anywhere: the file is analysed in this session."
     )
     syncom_dir_in = ROOT / "data" / "syncom"
     d1, d2 = st.columns(2)
@@ -2236,16 +2007,6 @@ with knowledgebase_bank_entry, st.expander("Upload your microbial bank and calcu
     bank_source = uploaded_bank if uploaded_bank is not None else (
         io.BytesIO((syncom_dir_in / "SynCom_example_filled.xlsx").read_bytes())
         if use_example and (syncom_dir_in / "SynCom_example_filled.xlsx").exists() else None)
-    bank_token = (
-        getattr(uploaded_bank, "file_id", uploaded_bank.name)
-        if uploaded_bank is not None else "synthetic-example" if use_example else None
-    )
-    if bank_token != st.session_state.get("syncom_bank_token"):
-        st.session_state["syncom_bank_token"] = bank_token
-        st.session_state.pop("syncom_result", None)
-        st.session_state.pop("community_alternatives", None)
-        st.session_state.pop("design_handoff", None)
-        st.session_state.pop("project_brief", None)
     if bank_source is None:
         st.info("Upload a workbook, or tick the box above to try the example.")
     else:
@@ -2268,17 +2029,11 @@ with knowledgebase_bank_entry, st.expander("Upload your microbial bank and calcu
             sheet_members, sheet_fungi = syncom_io.community_from_sheet(sheets_in, user_bank)
             st.success(f"Workbook read: {len(strains_in)} strains, {len(user_bank['functions'])} functions, "
                        f"{len(fungi_seen)} fungal partner(s) with compatibility data.")
-            with st.expander("Review bank traits and identities before selection"):
-                st.dataframe(pd.DataFrame([
-                    {"strain": s, "organism": user_bank["meta"][s].get("identification", ""),
-                     "biosafety_hold": user_bank["meta"][s]["biosafety_hold"], **user_bank["traits"][s]}
-                    for s in strains_in
-                ]), hide_index=True, width="stretch")
             s1, s2, s3 = st.columns(3)
             partner_fungi = s1.multiselect("Fungal anchor(s) of the community", fungi_seen,
                                            default=[f for f in sheet_fungi if f in fungi_seen], key="syncom_fungi")
-            mode = s2.radio("Community", ["Rank alternative communities", "I choose the members"],
-                            index=0, key="syncom_mode")
+            mode = s2.radio("Community", ["Assemble one for me", "I choose the members"],
+                            index=1 if sheet_members else 0, key="syncom_mode")
             threshold_in = s3.slider("A function counts as delivered at score ≥", 1, 5, 2, key="syncom_threshold")
             chosen_members, size_in = [], 4
             if mode == "I choose the members":
@@ -2286,60 +2041,14 @@ with knowledgebase_bank_entry, st.expander("Upload your microbial bank and calcu
                                                 default=[m for m in sheet_members if m in strains_in], key="syncom_members")
             else:
                 size_in = st.slider("Maximum community size", 2, 8, 4, key="syncom_size")
-            desired_functions = st.multiselect(
-                "Agricultural functions wanted in this SynCom", list(user_bank["functions"]),
-                default=list(user_bank["functions"]), format_func=lambda f: user_bank["functions"][f],
-                help="Choose measured functions such as P/K mobilization or pathogen suppression. Add custom function columns to the workbook. Growth on nitrogen-free medium alone does not establish nitrogen fixation.",
-            )
-            st.caption("Community score: 60% desired-function coverage, 25% interaction support, 15% measured function strength. "
-                       "Untested pairs contribute no interaction support; compatibility does not establish mutualism. "
-                       "Biosafety holds and measured inhibitory pairs exclude a proposed combination.")
-            ranking_settings = (bank_token, mode, tuple(partner_fungi), tuple(chosen_members), size_in, threshold_in, tuple(desired_functions))
-            if st.session_state.get("ranking_settings") != ranking_settings:
-                st.session_state["ranking_settings"] = ranking_settings
-                for stale_key in ("community_alternatives", "syncom_result", "design_handoff", "project_brief"):
-                    st.session_state.pop(stale_key, None)
             if st.button("Run SynCom analysis", type="primary", key="syncom_run"):
-                if not desired_functions:
-                    st.warning("Choose at least one desired function.")
-                elif mode == "Rank alternative communities":
-                    from agripam.community_ranking import rank_communities
-                    st.session_state["community_alternatives"] = rank_communities(
-                        {**user_bank, "threshold": threshold_in}, desired_functions, partner_fungi, size_in
-                    )
-                    st.session_state.pop("syncom_result", None)
-                elif len(set(chosen_members + partner_fungi)) < 2:
-                    st.warning("Choose at least two bank members.")
+                if mode == "I choose the members" and not chosen_members:
+                    st.warning("Choose at least one member, or switch to “Assemble one for me”.")
                 else:
                     st.session_state["syncom_result"] = (
                         syncom_io.analyze(user_bank, chosen_members or None, partner_fungi, size_in, threshold_in),
                         bank_issues,
                     )
-            alternatives = st.session_state.get("community_alternatives")
-            if alternatives and mode == "Rank alternative communities":
-                st.subheader("Ranked community alternatives")
-                st.caption(f"{alternatives['evaluated']:,} combinations evaluated. " +
-                           ("Exhaustive search for the selected sizes." if alternatives['exhaustive'] else
-                            "Bounded search: this shortlist does not establish a global optimum."))
-                if not alternatives['rows']:
-                    st.info(alternatives['reason'])
-                else:
-                    st.dataframe(pd.DataFrame(alternatives['rows']), hide_index=True, width="stretch")
-                    st.download_button("Download ranked community alternatives",
-                        pd.DataFrame(alternatives['rows']).to_csv(index=False).encode(),
-                        "syncom_community_alternatives.csv", mime="text/csv")
-                    alternative_index = st.selectbox("Community proposal", range(len(alternatives['rows'])),
-                        format_func=lambda i: f"Rank {i + 1}: {', '.join(alternatives['rows'][i]['members'])}")
-                    selected_members = st.multiselect("Members to keep or add from your bank", strains_in,
-                        default=alternatives['rows'][alternative_index]['members'], key=f"community_members_{bank_token}_{alternative_index}")
-                    if st.button("Evaluate this selected community", key="confirm_ranked_community"):
-                        if len(selected_members) < 2:
-                            st.warning("Select at least two members.")
-                        else:
-                            st.session_state["syncom_result"] = (
-                                syncom_io.analyze(user_bank, selected_members, [], size_in, threshold_in), bank_issues)
-                            st.session_state.pop("design_handoff", None)
-                            st.session_state.pop("project_brief", None)
             if "syncom_result" in st.session_state:
                 result_in, issues_in = st.session_state["syncom_result"]
                 st.subheader("Result")
@@ -2358,8 +2067,7 @@ with knowledgebase_bank_entry, st.expander("Upload your microbial bank and calcu
                     if excluded:
                         st.warning("Not ranked as chassis because of a biosafety flag: " + ", ".join(excluded))
                     st.markdown("**Chassis ranking**")
-                    user_ranking = pd.DataFrame(result_in["ranking"])
-                    st.dataframe(user_ranking, hide_index=True, width="stretch")
+                    st.dataframe(pd.DataFrame(result_in["ranking"]), hide_index=True, width="stretch")
                     st.markdown("**Function coverage (best score in the community)**")
                     st.dataframe(pd.DataFrame({"function": list(result_in["coverage"]),
                                                "best score": list(result_in["coverage"].values())}),
@@ -2367,60 +2075,6 @@ with knowledgebase_bank_entry, st.expander("Upload your microbial bank and calcu
                     if result_in["gaps"]:
                         st.markdown("**Functional gaps and possible donors**")
                         st.dataframe(pd.DataFrame(result_in["gaps"]), hide_index=True, width="stretch")
-                    st.caption("Compare adding a compatible bank member with editing an existing member. "
-                               "A missing measurement is a reason to test the function before calling it a biological gap. "
-                               "The chassis ranking is provisional until genome and route evidence are available.")
-                    st.markdown("**Send a bank decision to genome design**")
-                    eligible_user_chassis = [str(row["strain"]) for row in result_in["ranking"] if bool(row.get("safety_eligible", False))]
-                    if eligible_user_chassis:
-                        st.caption(
-                            "The first option is the software's highest-ranked eligible chassis. You may override it "
-                            "when laboratory knowledge supports another eligible community member."
-                        )
-                        chosen_user_chassis = st.selectbox("Selected chassis from this ranking", eligible_user_chassis, key="user_bank_selected_chassis")
-                        gap_names = [str(row.get("missing_function", "")) for row in result_in["gaps"] if row.get("missing_function")]
-                        chosen_user_objective = st.selectbox(
-                            "Agricultural objective",
-                            gap_names + ["Add another agricultural benefit — specify", "Preserve or regulate an existing function"],
-                            key="user_bank_selected_objective",
-                        )
-                        if chosen_user_objective == "Add another agricultural benefit — specify":
-                            chosen_user_objective = st.text_input("Benefit to add", key="user_bank_custom_objective", placeholder="e.g. beta-glucanase or phosphate solubilization").strip()
-                        h1, h2 = st.columns(2)
-                        chosen_user_modification = h1.selectbox(
-                            "Intended genetic change",
-                            ["Gene insertion", "CRISPR interference (repression)", "Gene activation", "Gene deletion", "Sequence replacement", "Point mutation"],
-                            key="user_bank_modification",
-                        )
-                        chosen_user_readout = h2.selectbox(
-                            "Primary validation readout",
-                            ["Antifungal inhibition", "Antibacterial inhibition", "Phosphate solubilization", "Nitrogen transformation", "Siderophore production", "Lipopeptide or metabolite production", "Hydrolytic-enzyme activity", "Root colonization", "Growth or fitness", "Fluorescence reporter", "Transformation or editing efficiency"],
-                            key="user_bank_readout",
-                        )
-                        protected_user_functions = st.multiselect(
-                            "Functions that must not be disrupted", list(result_in["coverage"]),
-                            default=[name for name, score in result_in["coverage"].items() if float(score) >= threshold_in],
-                            key="user_bank_protected_functions",
-                        )
-                        if st.button("Use this SynCom decision in Genome evaluation", type="primary", key="user_bank_handoff"):
-                            if not chosen_user_objective:
-                                st.warning("Define the agricultural objective before continuing.")
-                            else:
-                                st.session_state["design_handoff"] = {
-                                    "source": "uploaded microbial bank", "community": list(result_in["members"]),
-                                    "chassis": chosen_user_chassis, "objective": chosen_user_objective,
-                                    "organism": user_bank["meta"][chosen_user_chassis].get("identification", ""),
-                                    "kind": user_bank.get("kind", {}).get(chosen_user_chassis, "bacterium"),
-                                    "protected_functions": protected_user_functions,
-                                }
-                                st.session_state["project_brief"] = {
-                                    "modification": chosen_user_modification,
-                                    "readout": chosen_user_readout,
-                                }
-                                st.rerun()
-                        saved_design = st.session_state.get("design_handoff", {})
-                        if saved_design.get("chassis") == chosen_user_chassis:
-                            st.success("Design saved. The planner now uses this member. Open Genome evaluation with its exact isolate genome.")
                     st.caption("Top choice under 2,000 random weightings (seed 42): "
                                + ", ".join(f"{k} {v:.0%}" for k, v in result_in["sensitivity"].items()))
                     st.download_button("Download the results (.xlsx)", syncom_io.results_to_xlsx(result_in, issues_in),
@@ -2430,20 +2084,7 @@ with knowledgebase_bank_entry, st.expander("Upload your microbial bank and calcu
                 st.warning("Decision support only. Scores are not measured editing efficiency, safety clearance or "
                            "field performance; compatibility rests on the tests you entered.")
 
-with tabs[2]:
-    st.subheader("Your selected community")
-    selected_bank_result = st.session_state.get("syncom_result")
-    if selected_bank_result:
-        selected_bank_result = selected_bank_result[0]
-        st.write("Members: " + ", ".join(selected_bank_result["members"]))
-        st.dataframe(pd.DataFrame(selected_bank_result["ranking"]), hide_index=True, width="stretch")
-        st.caption("Change members in Agricultural editing knowledgebase, then evaluate the selected community again. "
-                   "Chassis rank reflects measured interactions, function redundancy and declared editing precedent; "
-                   "it does not establish the presence of a native editor or fungal RNAi activity.")
-    else:
-        st.info("Upload your bank in Agricultural editing knowledgebase, rank community alternatives and select at least two members.")
-
-with tabs[2], st.expander("Reference demonstration: precomputed communities", expanded=False):
+with tabs[2], st.expander("Community-aware chassis selection: which SynCom member should be edited?", expanded=True):
     st.write(
         "Starting from strains whose agricultural effects were already tested in the laboratory, this module asks "
         "which member of a compatible community is the best genome-editing chassis. It favours a member whose own "
@@ -2454,7 +2095,7 @@ with tabs[2], st.expander("Reference demonstration: precomputed communities", ex
         st.info("Run `python scripts/run_syncom_selector.py` to generate the SynCom selector results.")
     else:
         syncom_summary = json.loads((syncom_dir / "summary.json").read_text())
-        scenario = st.selectbox("Reference example (separate from your selected community)", list(syncom_summary), key="syncom_scenario",
+        scenario = st.selectbox("Community", list(syncom_summary), key="syncom_scenario",
                                 format_func=lambda key: key.replace("_", " "))
         info = syncom_summary[scenario]
         c1, c2, c3 = st.columns(3)
@@ -2475,10 +2116,8 @@ with tabs[2], st.expander("Reference demonstration: precomputed communities", ex
         st.dataframe(ranking, hide_index=True, width="stretch")
         gaps_path = syncom_dir / f"{scenario}_gap_analysis.tsv"
         st.subheader("Functional gaps")
-        scenario_gaps = pd.DataFrame()
         if gaps_path.exists():
-            scenario_gaps = pd.read_csv(gaps_path, sep="\t")
-            st.dataframe(scenario_gaps, hide_index=True, width="stretch")
+            st.dataframe(pd.read_csv(gaps_path, sep="\t"), hide_index=True, width="stretch")
         else:
             st.success("No function tested in the bank is missing from this community.")
         st.caption(
@@ -2490,49 +2129,6 @@ with tabs[2], st.expander("Reference demonstration: precomputed communities", ex
             "a genus/species lookup, and genome-based editability is not yet computed. Genome accessions in "
             "data/syncom/strain_metadata.tsv are same-species references, not the isolates."
         )
-        st.markdown("### Send this SynCom decision to genome design")
-        safety_values = ranking["safety_eligible"].astype(str).str.lower().isin(["true", "1", "yes"])
-        eligible_scenario_chassis = ranking.loc[safety_values, "strain"].astype(str).tolist()
-        if eligible_scenario_chassis:
-            default_chassis = info.get("top_chassis") if info.get("top_chassis") in eligible_scenario_chassis else eligible_scenario_chassis[0]
-            chosen_scenario_chassis = st.selectbox("Selected chassis", eligible_scenario_chassis, index=eligible_scenario_chassis.index(default_chassis), key="scenario_selected_chassis")
-            gap_column = "missing_function" if "missing_function" in scenario_gaps.columns else None
-            scenario_gap_names = scenario_gaps[gap_column].dropna().astype(str).tolist() if gap_column else list(info.get("functions_missing", []))
-            chosen_scenario_objective = st.selectbox(
-                "Agricultural objective",
-                scenario_gap_names + ["Add another agricultural benefit — specify", "Preserve or regulate an existing function"],
-                key="scenario_selected_objective",
-            )
-            if chosen_scenario_objective == "Add another agricultural benefit — specify":
-                chosen_scenario_objective = st.text_input("Benefit to add", key="scenario_custom_objective", placeholder="e.g. beta-glucanase or phosphate solubilization").strip()
-            q1, q2 = st.columns(2)
-            chosen_scenario_modification = q1.selectbox(
-                "Intended genetic change",
-                ["Gene insertion", "CRISPR interference (repression)", "Gene activation", "Gene deletion", "Sequence replacement", "Point mutation"],
-                key="scenario_modification",
-            )
-            chosen_scenario_readout = q2.selectbox(
-                "Primary validation readout",
-                ["Antifungal inhibition", "Antibacterial inhibition", "Phosphate solubilization", "Nitrogen transformation", "Siderophore production", "Lipopeptide or metabolite production", "Hydrolytic-enzyme activity", "Root colonization", "Growth or fitness", "Fluorescence reporter", "Transformation or editing efficiency"],
-                key="scenario_readout",
-            )
-            protected_options = sorted(set(info.get("functions_covered", [])))
-            protected_scenario_functions = st.multiselect("Functions that must not be disrupted", protected_options, default=protected_options, key="scenario_protected_functions")
-            if st.button("Use this decision in Genome evaluation", type="primary", key="scenario_handoff"):
-                if not chosen_scenario_objective:
-                    st.warning("Define the agricultural objective before continuing.")
-                else:
-                    st.session_state["design_handoff"] = {
-                        "source": scenario.replace("_", " "),
-                        "community": list(info.get("bacterial_members", [])) + list(info.get("fungal_members", [])),
-                        "chassis": chosen_scenario_chassis, "objective": chosen_scenario_objective,
-                        "protected_functions": protected_scenario_functions,
-                    }
-                    st.session_state["project_brief"] = {
-                        "modification": chosen_scenario_modification,
-                        "readout": chosen_scenario_readout,
-                    }
-                    st.success("Design saved. Open Genome evaluation and provide the exact selected-isolate genome.")
 
 with tabs[2], st.expander("Native-bank evidence and candidate selection", expanded=True):
     st.header("Laboratory bank: candidate SynCom (worked example)")
@@ -2631,8 +2227,15 @@ with tabs[2], st.expander("Native-bank evidence and candidate selection", expand
                 st.success(
                     f"Current discovery lead (updated from analyzed evidence): {len(b39_positive)} of "
                     f"{int((priority_view['isolate'] == 'B39').sum())} screened "
-                    f"*E. mendocina* references contain a complete computationally detected native locus "
+                    f"reference genomes contain a complete computationally detected native locus "
                     f"({subtype_text}). This prioritizes sequencing B39; it is not evidence that B39 itself carries the locus."
+                )
+                st.warning(
+                    "Which references these are depends on an unsettled identification. They were chosen as "
+                    "*Ectopseudomonas mendocina*, the reading in the project cohort table and the strain preservation "
+                    "records; the laboratory workbook and the investigator's declaration of 6 December 2026 both read "
+                    "B39 as *Chryseobacterium arachidis*, for which these genomes are the wrong comparators. Treat this "
+                    "panel as a reason to sequence B39, not as evidence about its species."
                 )
                 st.warning(
                     "Novelty status: genomic occurrence is already database-detectable. A defensible publication claim would require "
@@ -2909,70 +2512,48 @@ with tabs[2], st.expander("Reference 64-triplet PAM model"):
         width="stretch",
     )
 
-with tabs[2], st.expander("Editor-specific target designer: TTC, NGG and TTTV", expanded=True):
-    st.subheader("Editor-specific target designer")
-    st.write(
-        "Choose the editing route first. AgriPAM-AI then applies that system's PAM orientation and guide length "
-        "to both DNA strands. TTC remains a reference hypothesis for native Type I-C; NGG and TTTV belong to "
-        "introduced editors and do not imply that the organism carries those systems naturally."
+with tabs[2], st.expander("Reference TTC candidate designer"):
+    st.subheader("Reference 5′-TTC candidate designer")
+    st.warning(
+        "This demonstration applies the P. polymyxa reference TTC hypothesis. Use the "
+        "Genome workspace for strain-specific PAM discovery and gene mapping."
     )
-    designer_routes = {
-        "Native Type I-C candidate (reference TTC hypothesis)": {
-            "editor": "Native Type I-C candidate", "pam_pattern": "TTC", "pam_side": "5prime",
-            "protospacer_length": 35, "action": "Cascade recognition followed by Cas3 interference",
-            "evidence": "Reference-supported hypothesis; strain-specific activity requires validation",
-        },
-        "SpCas9 (introduced)": {**EDITOR_PRESETS["SpCas9"], "editor": "SpCas9", "action": "DNA cleavage", "evidence": "Introduced-editor targetability"},
-        "dCas9 / CRISPRi (introduced)": {**EDITOR_PRESETS["dCas9/CRISPRi"], "editor": "dCas9/CRISPRi", "action": "Transcriptional repression without DNA cleavage", "evidence": "Introduced-editor targetability"},
-        "Cas12a / Cpf1 (introduced)": {**EDITOR_PRESETS["Cas12a/Cpf1"], "editor": "Cas12a/Cpf1", "action": "Staggered DNA cleavage", "evidence": "Introduced-editor targetability"},
-    }
-    selected_route_name = st.selectbox("Editing route", list(designer_routes), key="knowledgebase_designer_route")
-    selected_route = designer_routes[selected_route_name]
-    r1, r2, r3 = st.columns(3)
-    r1.metric("PAM rule", selected_route["pam_pattern"])
-    r2.metric("PAM position", "5′ of target" if selected_route["pam_side"] == "5prime" else "3′ of target")
-    r3.metric("Default guide length", f"{selected_route['protospacer_length']} nt")
-    st.caption(f"Action: {selected_route['action']}. Evidence: {selected_route['evidence']}.")
     demo = "GCGATATTC" + "AACTAAATAAACAACAAAGGACTCCATACTGGTT" + "GCGATCGATC"
-    uploaded = st.file_uploader("Upload a FASTA file", type=["fa", "fasta", "fna"], key="knowledgebase_designer_fasta")
-    pasted = st.text_area("Or paste a DNA sequence", demo, height=130, key="knowledgebase_designer_sequence")
-    length = st.slider("Guide or protospacer length", min_value=18, max_value=40,
-                       value=int(selected_route["protospacer_length"]), key="knowledgebase_designer_length")
+    uploaded = st.file_uploader("Upload a FASTA file", type=["fa", "fasta", "fna"])
+    pasted = st.text_area("Or paste a DNA sequence", demo, height=130)
+    length = st.slider("Protospacer length", min_value=30, max_value=40, value=35)
 
     raw = uploaded.getvalue().decode() if uploaded else pasted
-    if st.button("Find targets for the selected route", type="primary", key="knowledgebase_find_editor_targets"):
+    sequence = "".join(
+        line.strip() for line in raw.splitlines() if not line.startswith(">")
+    )
+    if st.button("Find candidate targets", type="primary"):
         try:
-            records = parse_fasta(raw if raw.lstrip().startswith(">") else f">pasted_sequence\n{raw}")
-            candidates = scan_editor_targets(records, selected_route["editor"], selected_route["pam_pattern"], selected_route["pam_side"], length)
+            candidates = scan_ttc_targets(sequence, length)
             table = pd.DataFrame(candidates)
-            st.metric(f"{selected_route['pam_pattern']}-compatible candidates", len(table))
+            st.metric("TTC-compatible candidates", len(table))
             if table.empty:
-                st.info(f"No {selected_route['pam_pattern']}-compatible candidates were found at this guide length. Try a different route, a regulatory region, another documented nuclease or a validated neutral insertion site.")
+                st.info("No 5′-TTC candidates were found at this protospacer length.")
             else:
                 table.insert(0, "candidate_id", [f"AGP{i:04d}" for i in range(1, len(table)+1)])
-                table["evidence_scope"] = selected_route["evidence"]
-                table["model_status"] = "PAM-compatible; gene consequence, delivery, repair and off-target validation required"
+                table["model_status"] = "PAM-compatible; off-target analysis required"
                 st.dataframe(table, hide_index=True, width="stretch")
                 st.download_button(
                     "Download candidate TSV",
                     table.to_csv(sep="\t", index=False),
-                    file_name="agripam_editor_specific_candidates.tsv",
+                    file_name="agripam_candidates.tsv",
                     mime="text/tab-separated-values",
                 )
                 report = {
-                    "tool": "AgriPAM-AI",
-                    "route": selected_route_name,
-                    "pam_pattern": selected_route["pam_pattern"],
-                    "pam_side": selected_route["pam_side"],
-                    "action": selected_route["action"],
-                    "evidence_scope": selected_route["evidence"],
+                    "tool": "AgriPAM",
+                    "pam": "5'-TTC",
                     "functional_validation": "pending",
                     "candidates": table.to_dict(orient="records"),
                 }
                 st.download_button(
                     "Download machine-readable JSON",
                     json.dumps(report, indent=2),
-                    file_name="agripam_editor_specific_candidates.json",
+                    file_name="agripam_candidates.json",
                     mime="application/json",
                 )
         except ValueError as error:
@@ -3064,11 +2645,11 @@ with tabs[4], st.expander("Reproducibility contract", expanded=True):
     )
     st.code("python -m unittest discover -s tests -v", language="bash")
 
-with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
-    st.subheader("Type I-C TTC benchmark genome scan")
+with tabs[2], st.expander("Quick reference-TTC demonstration"):
+    st.subheader("Quick reference-TTC scan")
     st.write(
         "Upload a genome FASTA or enter a versioned NCBI assembly accession. This quick demonstration "
-        "AgriPAM-AI validates the sequence, summarizes the assembly, finds "
+        "AgriPAM validates the sequence, summarizes the assembly, finds "
         "5′-TTC-compatible Type I-C targets on both strands, applies sequence "
         "quality checks and exports an auditable candidate table."
     )
@@ -3127,7 +2708,7 @@ with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
                     source_label = clean_accession
                 else:
                     fasta_text = ">demo_contig\n" + ("ACGT" * 100) + "TTC" + ("GCGT" * 9) + ("ACGT" * 100)
-                    source_label = "AgriPAM-AI demonstration sequence"
+                    source_label = "AgriPAM demonstration sequence"
                 records = parse_fasta(fasta_text)
                 st.write(f"Validated {len(records):,} FASTA record(s)")
                 genome_stats, genome_candidates = analyze_ttc_genome(
@@ -3216,8 +2797,8 @@ with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
                 )
 
             result_report = {
-                "tool": "AgriPAM-AI",
-                "product": "AgriPAM-AI",
+                "tool": "AgriPAM",
+                "product": "AgriPAM",
                 "analysis": "Type I-C 5'-TTC quick genome scan",
                 "source": analysis["source"],
                 "protospacer_length": analysis["protospacer_length"],
@@ -3226,8 +2807,8 @@ with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
                 "candidates": genome_candidates,
             }
             manifest = {
-                "product": "AgriPAM-AI",
-                "engine": "AgriPAM-AI",
+                "product": "AgriPAM",
+                "former_products": ["AgriPAM-AI", "RhizoForge-Select"],
                 "run_timestamp_utc": datetime.now(timezone.utc).isoformat(),
                 "source": analysis["source"],
                 "parameters": {
@@ -3266,7 +2847,7 @@ with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
                 st.download_button(
                     "Download run manifest",
                     json.dumps(manifest, indent=2),
-                    file_name="rhizoforge_select_run_manifest.json",
+                    file_name="agripam_run_manifest.json",
                     mime="application/json",
                     icon=":material/description:",
                 )

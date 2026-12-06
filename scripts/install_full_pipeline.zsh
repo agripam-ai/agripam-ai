@@ -4,10 +4,10 @@ set -euo pipefail
 PROJECT="${0:A:h:h}"
 # Bioconda generates launchers that are not safe when their prefix contains
 # spaces. Keep the scientific environment in a stable, no-space location.
-ENV_PREFIX="${RHIZOFORGE_ENV_PREFIX:-$PROJECT/.envs/rhizoforge-select}"
+ENV_PREFIX="${AGRIPAM_ENV_PREFIX:-$PROJECT/.envs/agripam}"
 LOCAL_MICROMAMBA="$PROJECT/.tools/bin/micromamba"
-export MAMBA_ROOT_PREFIX="$PROJECT/.tools/rhizoforge-mamba-root"
-export XDG_CACHE_HOME="$PROJECT/.tools/rhizoforge-cache"
+export MAMBA_ROOT_PREFIX="$PROJECT/.tools/agripam-mamba-root"
+export XDG_CACHE_HOME="$PROJECT/.tools/agripam-cache"
 mkdir -p "$MAMBA_ROOT_PREFIX" "$XDG_CACHE_HOME"
 
 if [[ -x "$LOCAL_MICROMAMBA" ]]; then
@@ -26,5 +26,5 @@ fi
 "$SOLVER" create --yes --no-rc --override-channels \
   --channel conda-forge --channel bioconda \
   --prefix "$ENV_PREFIX" --file "$PROJECT/environment-full.yml"
-echo "Full RhizoForge-Select environment: $ENV_PREFIX"
+echo "Full AgriPAM environment: $ENV_PREFIX"
 echo "Some tools require their licensed/current reference databases; see docs/FULL_PIPELINE.md."

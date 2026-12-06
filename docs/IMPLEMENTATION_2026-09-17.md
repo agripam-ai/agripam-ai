@@ -1,4 +1,4 @@
-# AgriPAM-AI implementation record — 2026-09-17
+# AgriPAM implementation record — 2026-09-17
 
 ## Changed
 
@@ -13,7 +13,7 @@
 - Added `scripts/prepare_gse196911_validation.py`; the primary endpoint is declared as negative OD1 log2 fold-change so that higher values mean stronger depletion.
 - Retrieved and checksummed the article supplement. Table S13 mapped all 742 GEO records to 742 unique guide sequences and genomic contexts.
 - Exported a blinded prediction-input table containing no logFC or p-value columns, plus a separate mapping manifest and checksum.
-- Added the authors' Supplementary Table S14 values as a clearly labelled published reference, not an AgriPAM-AI result.
+- Added the authors' Supplementary Table S14 values as a clearly labelled published reference, not an AgriPAM result.
 - Added within-gene Spearman reporting and its median across genes so gene-level depletion differences cannot masquerade as guide-ranking performance.
 - Retrieved the authors' released 129-feature random-forest model and exact purine-screen predictor features from the versioned Zenodo archive.
 - Added a narrow, documented scikit-learn 0.24-to-1.3 tree compatibility loader; it preserves all tree nodes and adds only the newer missing-value routing byte as zero.
@@ -41,7 +41,7 @@
 
 ## Remains
 
-- Define the AgriPAM-AI guide-efficiency predictor and its training sources. The existing TTC PAM model is a different prediction task and must not be presented as a CRISPRi guide-efficiency model.
+- Define the AgriPAM guide-efficiency predictor and its training sources. The existing TTC PAM model is a different prediction task and must not be presented as a CRISPRi guide-efficiency model.
 - Pre-register any active-guide threshold before adding ROC/PR. Do not derive a threshold from this test set.
 - Add genuinely independent genomes/experiments before claiming held-out-genome generalization. GSE196911 contains one genome.
 - Implement retrained feature-group ablations on development data; input zeroing is not a substitute for retraining and is therefore not reported as ablation evidence.

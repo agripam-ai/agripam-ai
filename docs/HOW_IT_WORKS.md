@@ -1,10 +1,14 @@
-# How AgriPAM-AI / RhizoForge-Select works, step by step
+# How AgriPAM works, step by step
+
+(AgriPAM was called RhizoForge-Select for the competition and AgriPAM-AI
+in the released deliverables and the public repository; all three names
+refer to this same software.)
 
 This guide follows the software from installation to a final ranked recommendation. Every number in the worked examples was produced by the code in this repository. Isolates are identified by strain code and species (for example B56, P. taiwanensis; FI20, T. yunnanense).
 
 ## 0. What the software does, and what it does not
 
-RhizoForge-Select answers three practical questions for an agricultural microbial community:
+AgriPAM answers three practical questions for an agricultural microbial community:
 
 1. **Which member of a tested community should be genome-edited?** (SynCom chassis selector)
 2. **Which editing sites in that member's genome are compatible with its defenses and its likely PAM?** (Genome workspace)

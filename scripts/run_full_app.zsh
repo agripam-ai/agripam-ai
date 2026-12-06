@@ -2,7 +2,7 @@
 set -euo pipefail
 
 PROJECT="${0:A:h:h}"
-ENV_PREFIX="${RHIZOFORGE_ENV_PREFIX:-$PROJECT/.envs/rhizoforge-select}"
+ENV_PREFIX="${AGRIPAM_ENV_PREFIX:-$PROJECT/.envs/agripam}"
 PYTHON="$ENV_PREFIX/bin/python"
 if [[ ! -x "$PYTHON" ]]; then
   echo "Full environment missing. Run: $PROJECT/scripts/install_full_pipeline.zsh" >&2

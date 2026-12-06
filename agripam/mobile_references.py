@@ -13,8 +13,12 @@ SPECIES_COMPLEX = {
 
 # Genome databases may retain former genus names after taxonomic revisions.
 # These aliases prevent a nomenclatural change from hiding relevant references.
-TAXONOMIC_ALIASES = {}
-GENUS_ALIASES = {}
+TAXONOMIC_ALIASES = {
+    "ectopseudomonas mendocina": ("ectopseudomonas mendocina", "pseudomonas mendocina"),
+}
+GENUS_ALIASES = {
+    "ectopseudomonas": ("ectopseudomonas", "pseudomonas"),
+}
 
 
 def _tier(label: str, organism: str) -> tuple[int, str] | None:

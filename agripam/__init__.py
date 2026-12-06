@@ -1,4 +1,4 @@
-"""AgriPAM-AI analysis and reporting utilities."""
+"""AgriPAM analysis and reporting utilities."""
 
 from .core import reverse_complement, scan_ttc_targets, score_pam
 
