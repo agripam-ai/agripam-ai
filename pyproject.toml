@@ -21,7 +21,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-app = ["streamlit>=1.38,<2"]
+app = [
+    "streamlit>=1.38,<2",
+    # Streamlit pulls in pyarrow, which declares no numpy requirement in
+    # its metadata and instead refuses to import at runtime. Releases 22
+    # and later require numpy >= 2, which contradicts the numpy < 1.27 pin
+    # above, so a clean install resolved pyarrow 26 and the application
+    # could not start on Python 3.11. Pinned to the last release that
+    # works with numpy 1.26 rather than moving the numerical stack the
+    # published results were produced on.
+    "pyarrow>=7,<22",
+]
 # scripts/make_manuscript_figures.py and scripts/plot_validation_evidence.py
 # redraw the paper's figures. Without this extra the figure scripts fail on
 # a clean install, which would make the reproducibility claim untrue.

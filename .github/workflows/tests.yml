@@ -17,14 +17,20 @@ permissions:
 
 jobs:
   tests:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         # 3.9 is the floor declared in pyproject (requires-python >= 3.9);
         # 3.11 is a current interpreter. A floor nothing tests is a claim,
-        # not a guarantee.
-        python-version: ["3.9", "3.11"]
+        # not a guarantee. The runner is pinned per version rather than left
+        # at ubuntu-latest, which has rolled to 26.04 and no longer ships a
+        # 3.9 build: "the version '3.9' with architecture 'x64' was not found".
+        include:
+          - python-version: "3.9"
+            os: ubuntu-22.04
+          - python-version: "3.11"
+            os: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
