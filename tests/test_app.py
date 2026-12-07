@@ -24,9 +24,9 @@ class AppTests(unittest.TestCase):
         app = Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"
         at = AppTest.from_file(str(app), default_timeout=20).run()
         source = next(widget for widget in at.selectbox if widget.label == "Genome source")
-        source.select("Built-in demonstration").run()
+        at = source.select("Built-in demonstration").run()
         submit = next(widget for widget in at.button if widget.label == "Analyze genome")
-        submit.click().run(timeout=20)
+        at = submit.click().run(timeout=20)
         self.assertFalse(at.exception)
         # The genome window catches ValueError, RuntimeError and TimeoutError
         # and reports them through st.error, so a failed analysis leaves no
@@ -60,15 +60,15 @@ class AppTests(unittest.TestCase):
         self.assertIn("Delete database records",
                       [getattr(exp, "label", "") for exp in at.expander])
 
-        next(c for c in at.checkbox if c.key == "syncom_use_example").set_value(True).run()
-        next(b for b in at.button if b.key == "syncom_run").click().run()
+        at = next(c for c in at.checkbox if c.key == "syncom_use_example").set_value(True).run()
+        at = next(b for b in at.button if b.key == "syncom_run").click().run()
 
         # AppTest reports a multiselect's options already formatted, so the raw
         # function keys come from the library the window itself uses.
         sheets = syncom_io.read_workbook(root / "data" / "syncom" / "SynCom_example_filled.xlsx")
         example_bank, _ = syncom_io.build_bank(sheets)
         keys = list(syncom.bank_functions(example_bank))[:3]
-        next(m for m in at.multiselect if m.key == "syncom_rank_objectives").set_value(keys).run()
+        at = next(m for m in at.multiselect if m.key == "syncom_rank_objectives").set_value(keys).run()
         self.assertFalse(at.exception)
 
         self.assertIn("Ranked community alternatives", [h.value for h in at.subheader])
@@ -98,13 +98,13 @@ class AppTests(unittest.TestCase):
         at = AppTest.from_file(str(root / "app" / "streamlit_app.py"), default_timeout=60).run()
         self.assertIn("Editing route selector", [h.value for h in at.subheader])
 
-        next(c for c in at.checkbox if c.key == "syncom_use_example").set_value(True).run()
-        next(b for b in at.button if b.key == "syncom_run").click().run()
+        at = next(c for c in at.checkbox if c.key == "syncom_use_example").set_value(True).run()
+        at = next(b for b in at.button if b.key == "syncom_run").click().run()
         # The synthetic example bank has no functional gap, so the objective
         # list offers only the two fallbacks; either is a real decision.
         objective = next(s for s in at.selectbox if s.key == "scenario_selected_objective")
-        objective.set_value("Preserve or regulate an existing function").run()
-        next(b for b in at.button if b.key == "scenario_handoff").click().run()
+        at = objective.set_value("Preserve or regulate an existing function").run()
+        at = next(b for b in at.button if b.key == "scenario_handoff").click().run()
         self.assertFalse(at.exception)
 
         handoff = at.session_state["design_handoff"]
