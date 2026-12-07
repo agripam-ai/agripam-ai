@@ -28,7 +28,14 @@ class AppTests(unittest.TestCase):
         submit = next(widget for widget in at.button if widget.label == "Analyze genome")
         submit.click().run(timeout=20)
         self.assertFalse(at.exception)
+        # The genome window catches ValueError, RuntimeError and TimeoutError
+        # and reports them through st.error, so a failed analysis leaves no
+        # exception for AppTest to see -- only a missing result. Asserting on
+        # the rendered errors first means the suite reports the cause instead
+        # of a KeyError on whichever metric happened to be read.
+        self.assertEqual([error.value for error in at.error], [])
         metrics = {metric.label: metric.value for metric in at.metric}
+        self.assertIn("TTC candidates", metrics, "rendered metrics: %s" % sorted(metrics))
         self.assertEqual(metrics["TTC candidates"], "1")
 
     @unittest.skipUnless(_HAS_STREAMLIT, "streamlit is not installed (pip install 'agripam[app]')")
