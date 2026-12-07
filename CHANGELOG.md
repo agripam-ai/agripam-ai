@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 - 2026-12-07
 
 - The software is named **AgriPAM**. The `-AI` suffix was dropped before
   submission: it oversold a program that is mostly deterministic scoring with
@@ -16,6 +16,22 @@
 - The blind-review build sweeps every former name from the whole bundle and
   fails if one survives, instead of neutralising only the application header.
 - MIT `LICENSE`, `CITATION.cff` and `.zenodo.json` accompany the code.
+- The interface links the windows to each other. A SynCom decision in window 2
+  carries the chassis, the community, the objective, the intended change, the
+  readout and the functions that must not be disrupted into window 3, where the
+  editing-route recommendation uses them; window 1 writes the project brief.
+  This is the workflow the application claimed and did not implement.
+- `agripam.community_ranking` and `agripam.knowledgebase` are reachable from the
+  interface, not only from their unit tests: the SynCom window ranks community
+  alternatives, and the knowledgebase merges and withdraws records by record
+  identity, reporting added, updated and unchanged.
+- The target designer covers SpCas9, dCas9/CRISPRi and Cas12a/Cpf1 beside the
+  native TTC hypothesis.
+- `pyarrow` is pinned below 22. Releases from 22 require NumPy 2, which
+  contradicts the `numpy<1.27` pin, so a clean install of the `app` extra could
+  not start on Python 3.11.
+- The suite runs in continuous integration on every push and pull request, on
+  Python 3.9 and 3.11, under both `unittest` and `pytest`.
 
 All notable changes to AgriPAM are documented here. The project follows
 [Semantic Versioning](https://semver.org/).
