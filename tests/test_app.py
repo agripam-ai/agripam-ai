@@ -23,8 +23,15 @@ class AppTests(unittest.TestCase):
 
         app = Path(__file__).resolve().parents[1] / "app" / "streamlit_app.py"
         at = AppTest.from_file(str(app), default_timeout=20).run()
+        # The source selector lives inside st.form("genome_analysis_form"), so
+        # its value is pending until the form is submitted. Do not call run()
+        # between selecting and submitting: Streamlit 1.50 carried the pending
+        # value across that extra run, 1.68 discards it, and the form then
+        # submits its default ("Upload FASTA") -- which is what CI reported as
+        # "Choose a FASTA file before starting the analysis". Setting the
+        # widget and clicking the submit button in one run is correct on both.
         source = next(widget for widget in at.selectbox if widget.label == "Genome source")
-        at = source.select("Built-in demonstration").run()
+        source.select("Built-in demonstration")
         submit = next(widget for widget in at.button if widget.label == "Analyze genome")
         at = submit.click().run(timeout=20)
         self.assertFalse(at.exception)
