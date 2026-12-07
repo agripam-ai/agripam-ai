@@ -1,0 +1,56 @@
+name: tests
+
+# The repository is cited in a manuscript, so the test evidence has to be
+# visible to anyone who clones it, not only to whoever last ran the suite
+# locally. Both runners are declared by the project -- `make test` uses
+# unittest, the README uses pytest -- so both are run here: a test that
+# only one of them collects is a test the other silently skips.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.9 is the floor declared in pyproject (requires-python >= 3.9);
+        # 3.11 is a current interpreter. A floor nothing tests is a claim,
+        # not a guarantee.
+        python-version: ["3.9", "3.11"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+
+      - name: Install the package and the application extra
+        # The interface tests drive the Streamlit app through AppTest, so the
+        # app extra is required for the suite, not optional.
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[app]"
+          python -m pip install pytest
+
+      - name: Report the installed metadata
+        # setuptools older than 61 cannot read [project] and silently yields
+        # a package called UNKNOWN. Printing this makes that failure visible
+        # instead of mysterious. No pipe here: Actions runs bash with
+        # -o pipefail, and `| head` closing the pipe early would fail the step.
+        run: python -m pip show agripam
+
+      - name: Run the suite with unittest
+        run: python -m unittest discover -s tests -v
+
+      - name: Run the same suite with pytest
+        run: python -m pytest tests -q
