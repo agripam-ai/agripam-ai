@@ -1,5 +1,7 @@
 # AgriPAM
 
+[![tests](https://github.com/agripam-ai/agripam-ai/actions/workflows/tests.yml/badge.svg)](https://github.com/agripam-ai/agripam-ai/actions/workflows/tests.yml)
+
 AI-guided, chassis-aware genome-editing design for agricultural microbial synthetic communities.
 
 AgriPAM takes a laboratory bank of tested isolates to a designed community, a
@@ -176,7 +178,23 @@ exports from the application are also available as TSV and JSON.
 
 The current unit-test suite covers FASTA parsing, genome summary statistics,
 candidate ranking, strand handling, PAM lookup and safe NCBI accession
-validation.
+validation, together with three end-to-end interface tests that drive the
+application as a user would.
+
+### Continuous integration
+
+Every push and pull request runs the whole suite on GitHub Actions, under both
+runners this project documents (`unittest` via `make test`, and `pytest`), on
+Python 3.9 -- the lowest version the package declares -- and on Python 3.11.
+
+The two interpreters are not redundant. They resolve different Streamlit
+releases, both inside the declared `streamlit>=1.38,<2`, and the first runs of
+this workflow found two faults that a single environment had hidden: a clean
+install of the `app` extra could not start on 3.11, because `pyarrow` 22 and
+later require NumPy 2 while the package pins `numpy<1.27` (now pinned to
+`pyarrow<22`), and an interface test drove an `st.form` in a way that only
+worked on the older Streamlit. Neither was visible on a developer machine
+running 3.9.
 
 ## Independent external validation
 
