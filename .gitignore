@@ -7,6 +7,7 @@ __pycache__/
 .app_vendor/
 cache/
 work/
+data/
 crispr_detection/
 defense_atlas/
 *.zip
@@ -14,5 +15,11 @@ deliverables/build/
 deliverables/rendered/
 deliverables/final/*_draft.pptx
 .app_vendor/
+.streamlit/
 .agents/skills/developing-with-streamlit
 results/competition_demo/*.tmp
+
+# setuptools build artefacts (pip install . / python -m build)
+build/
+dist/
+*.egg-info/

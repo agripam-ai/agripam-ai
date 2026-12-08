@@ -3,8 +3,8 @@
 
 Usage: python scripts/build_graphical_abstract.py [preview_dir]
 Writes two files:
-  deliverables/final/AgriPAM-AI_competition_poster.pptx            (anonymous, for the blind review)
-  deliverables/final_nonblind/AgriPAM-AI_competition_poster_with_banner.pptx  (institution banner; NOT for round 1)
+  deliverables/final/AgriPAM_competition_poster.pptx            (anonymous, for the blind review)
+  deliverables/final_nonblind/AgriPAM_competition_poster_with_banner.pptx  (institution banner; NOT for round 1)
 """
 import struct
 import sys
@@ -52,7 +52,7 @@ def build(banner=False):
     # header
     s.rect(0, dy, PW, 1.75, fill=DEEP)
     T(0.6, dy + 0.2, 16.3, 0.35, "SYNTHETIC BIOLOGY FOR AGRICULTURE · COMPETITION POSTER", size=13, color="9ED9BC", bold=True)
-    T(0.6, dy + 0.55, 16.3, 0.7, "AgriPAM-AI: from a tested microbial bank to a designed community and its first edit", size=34, color=WHITE, bold=True)
+    T(0.6, dy + 0.55, 16.3, 0.7, "AgriPAM: from a tested microbial bank to a designed community and its first edit", size=34, color=WHITE, bold=True)
     T(0.6, dy + 1.25, 16.3, 0.4, "One open workflow: combine, choose what to edit, find the target, build the construct, follow the experiment", size=16, color="BFE3D0")
 
     n, gap = 5, 0.32
@@ -179,8 +179,8 @@ def main(preview_dir=None):
     b = ROOT / "deliverables/final_nonblind"
     a.mkdir(parents=True, exist_ok=True); b.mkdir(parents=True, exist_ok=True)
     blind, ban = build(False), build(True)
-    build_pptx([blind], a / "AgriPAM-AI_competition_poster.pptx", PW, PH)
-    build_pptx([ban], b / "AgriPAM-AI_competition_poster_with_banner.pptx", PW, ban.h)
+    build_pptx([blind], a / "AgriPAM_competition_poster.pptx", PW, PH)
+    build_pptx([ban], b / "AgriPAM_competition_poster_with_banner.pptx", PW, ban.h)
     problems = []
     if preview_dir:
         p = Path(preview_dir); p.mkdir(parents=True, exist_ok=True)

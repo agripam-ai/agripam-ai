@@ -48,7 +48,7 @@ def slides_presentation():
     # 1 title
     s = Slide(W, H, DEEP)
     s.text(0.8, 0.9, 7.6, 0.4, "COMPETITION PROJECT · SYNTHETIC BIOLOGY FOR AGRICULTURE", size=13, color="9ED9BC", bold=True)
-    s.text(0.8, 1.55, 7.6, 1.1, "AgriPAM-AI", size=60, color=WHITE, bold=True)
+    s.text(0.8, 1.55, 7.6, 1.1, "AgriPAM", size=60, color=WHITE, bold=True)
     s.text(0.8, 2.85, 7.6, 1.5, "Which microbe in a community should we edit?", size=32, color=WHITE, bold=True)
     s.text(0.8, 4.55, 7.4, 1.2, "Community-aware, chassis-aware CRISPR design for agricultural microbial communities",
            size=18, color="BFE3D0")
@@ -126,11 +126,28 @@ def slides_presentation():
            size=14, color=DEEP, bold=True, valign="m")
     out.append(s)
 
+    # 4b the running software
+    s = base("The software", "Every step of the loop is a tab in the application",
+             "This is the real application, the one a judge can open. The laboratory bank was uploaded as an Excel workbook, FI20 was chosen as the fungal anchor, "
+             "and the software assembled a community, checked function coverage and ranked the chassis in seconds. Each step of the loop is a tab.")
+    card(s, 0.6, 1.75, 4.7, 4.3, fill=WHITE)
+    s.image(0.7, 1.85, 4.5, 3.4, ASSETS / "app_header.png")
+    s.text(0.75, 5.3, 4.4, 0.7, "The application: six steps and seven tabs on one page", size=12.5, color=MUTED, valign="t")
+    card(s, 5.5, 1.75, 7.25, 4.3, fill=WHITE)
+    s.image(5.6, 1.85, 7.05, 3.8, ASSETS / "app_result.png")
+    s.text(5.65, 5.7, 7.0, 0.3, "Real screen: the bank uploaded, FI20 as anchor; all functions delivered, B3 ranked first", size=12.5, color=MUTED, valign="t", min_size=10)
+    tabs = [("SynCom candidate bank", "community, gaps, chassis ranking"), ("Genome evaluation", "native PAM and editor targets"),
+            ("Parts & constructs", "checked construct and tracker"), ("External validation", "frozen benchmarks"),
+            ("Software & reproducibility", "seed, checksums, tests")]
+    s.text(0.6, 6.2, 6.2, 1.0, [[(t + ": ", {"bold": True, "color": DEEP}), d] for t, d in tabs[:3]], size=13.5, color=INK, para_after=3)
+    s.text(6.9, 6.2, 5.85, 1.0, [[(t + ": ", {"bold": True, "color": DEEP}), d] for t, d in tabs[3:]], size=13.5, color=INK, para_after=3)
+    out.append(s)
+
     # 5 coverage grid
     s = base("Community layer", "Functions delivered by the planned community",
              "B1 (B. metallica) is shown because it is in the laboratory design, but it is excluded as an editing chassis by the biosafety gate.")
     cols = ["Phosphorus", "Potassium", "N-free growth", "β-glucanase", "Chitinase", "Catalase"]
-    rows = [("B1 · B. metallica", [4, 4, 3, 0, 1, 3]), ("B39 · E. mendocina", [4, 3, 3, 1, 3, 0]), ("B56 · P. taiwanensis", [5, 3, None, 0, 1, 3]),
+    rows = [("B1 · B. metallica", [4, 4, 3, 0, 1, 3]), ("B39 · C. arachidis", [4, 3, 3, 1, 3, 0]), ("B56 · P. taiwanensis", [5, 3, None, 0, 1, 3]),
             ("Community best", [5, 4, 3, 1, 3, 3])]
     heat = {0: "F0F4F2", 1: "DCEFE4", 2: "BFE3D0", 3: "8FD0AE", 4: "5DBA8A", 5: "2E9E6B"}
     x0, y0, cw, ch, lw = 0.5, 1.95, 1.05, 0.72, 2.6
@@ -151,7 +168,7 @@ def slides_presentation():
            "n/t = not tested. The amber outline marks the community’s one gap.", size=12, color=MUTED)
     call = [("1 gap", "β-glucanase is below the delivery threshold.", AMBER),
             ("B1", "B. metallica: excluded as a chassis by the biosafety hold in the project’s own screen.", "C0533F"),
-            ("B39", "E. mendocina: the only strong chitinase source; editing it puts that function at risk.", LEAF)]
+            ("B39", "C. arachidis: the only strong chitinase source; editing it puts that function at risk.", LEAF)]
     for i, (big, txt, colr) in enumerate(call):
         y = 1.95 + i * 1.6
         card(s, 9.8, y, 2.95, 1.45)
@@ -163,7 +180,7 @@ def slides_presentation():
     s = base("Chassis ranking", "Edit the member the community can spare",
              "B56 (P. taiwanensis): its functions are all covered by another member; it scores at or above B39 under every random weighting, and the fungal anchor FI20 ties with it at 90.")
     card(s, 0.6, 1.8, 6.2, 4.7)
-    s.bar_chart(0.75, 1.9, 5.9, 3.7, ["FI20 (fungus)\nT. yunnanense", "B56\nP. taiwanensis", "B39\nE. mendocina"], [90.0, 90.0, 75.0], LEAF, title="Composite score, planned community",
+    s.bar_chart(0.75, 1.9, 5.9, 3.7, ["FI20 (fungus)\nT. yunnanense", "B56\nP. taiwanensis", "B39\nC. arachidis"], [90.0, 90.0, 75.0], LEAF, title="Composite score, planned community",
                 number_format="0.0", vmin=0, vmax=110, point_colors=["9FB3AD", LEAF, "7CC7A0"])
     s.text(0.85, 5.65, 5.7, 0.75, "Composite = 0.40 × fit + 0.35 × dispensability + 0.25 × editing precedent. B1 (B. metallica) is not ranked.",
            size=12, color=MUTED)
@@ -172,7 +189,7 @@ def slides_presentation():
     s.text(9.4, 1.85, 3.2, 1.4, "of 2,000 random weightings keep B56 (P. taiwanensis) at or above B39 (seed 42)", size=14, color="BFE3D0", valign="m")
     s.text(7.1, 3.5, 5.6, 1.6, [
         [("B56, P. taiwanensis: ", {"bold": True}), "every function it provides is covered by another member; its genus has editing precedent. The fungal anchor FI20 ties at 90."],
-        [("B39, E. mendocina: ", {"bold": True}), "the only strong chitinase source (score 75), so a poor editing target."]],
+        [("B39, C. arachidis: ", {"bold": True}), "the only strong chitinase source (score 75), so a poor editing target."]],
         size=14, color=INK, para_after=8)
     card(s, 7.1, 5.15, 5.6, 1.35, fill=PALE_AMBER, line="F2D9A8")
     s.text(7.3, 5.15, 5.2, 1.35, "A safety-screened alternative (E. oleovorans B55 + B. subtilis B3 with T. yunnanense FI20) covers all six functions. B3 ranks first, "
@@ -347,7 +364,7 @@ def poster():
         s.text(*a, **k)
     s.rect(0, 0, PW, 1.85, fill=DEEP)
     T(0.6, 0.25, 16.3, 0.35, "SYNTHETIC BIOLOGY FOR AGRICULTURE · COMPETITION POSTER", size=13, color="9ED9BC", bold=True)
-    T(0.6, 0.62, 16.3, 0.75, "AgriPAM-AI: which microbe in a community should we edit?", size=38, color=WHITE, bold=True)
+    T(0.6, 0.62, 16.3, 0.75, "AgriPAM: which microbe in a community should we edit?", size=38, color=WHITE, bold=True)
     T(0.6, 1.4, 16.3, 0.35, "Community-aware, chassis-aware CRISPR design · isolates named by species and strain code", size=16, color="BFE3D0")
     cw, gap, x0, y0 = 5.4, 0.25, 0.5, 2.1
 
@@ -376,11 +393,11 @@ def poster():
     x = col(1)
     card(s, x, y0, cw, 4.55)
     T(x + 0.25, y0 + 0.12, cw - 0.5, 0.4, "Community layer: chassis ranking", size=21, color=LEAF, bold=True)
-    s.bar_chart(x + 0.15, y0 + 0.55, cw - 0.3, 2.6, ["FI20\nT. yunnanense", "B56\nP. taiwanensis", "B39\nE. mendocina"], [90.0, 90.0, 75.0], LEAF, title="Composite score",
+    s.bar_chart(x + 0.15, y0 + 0.55, cw - 0.3, 2.6, ["FI20\nT. yunnanense", "B56\nP. taiwanensis", "B39\nC. arachidis"], [90.0, 90.0, 75.0], LEAF, title="Composite score",
                 number_format="0.0", vmin=0, vmax=110, point_colors=[LEAF, "7CC7A0"])
     T(x + 0.25, y0 + 3.2, cw - 0.5, 1.3, [
         {"runs": [("B56 (P. taiwanensis) at 90, above B39 at 75 ", {"bold": True}), "in 100% of 2,000 weightings; ties with fungus FI20."], "after": 3},
-        {"runs": [("B1 (B. metallica) excluded ", {"bold": True}), "by the biosafety gate; ", ("B39 (E. mendocina) ", {"bold": True}), "is the sole chitinase source."], "after": 0}],
+        {"runs": [("B1 (B. metallica) excluded ", {"bold": True}), "by the biosafety gate; ", ("B39 (C. arachidis) ", {"bold": True}), "is the sole chitinase source."], "after": 0}],
         size=14.5, color=INK)
     card(s, x, y0 + 4.75, cw, 2.15)
     T(x + 0.25, y0 + 4.85, cw - 0.5, 0.4, "Genome layer: worked example", size=21, color=LEAF, bold=True)
@@ -424,8 +441,8 @@ def main(preview_dir=None):
     slides = slides_presentation()
     from build_graphical_abstract import build as build_merged_poster  # lazy: it imports this module
     p = build_merged_poster(False)
-    build_pptx(slides, OUT / "AgriPAM-AI_competition_presentation.pptx", W, H)
-    build_pptx([p], OUT / "AgriPAM-AI_competition_poster.pptx", PW, p.h)
+    build_pptx(slides, OUT / "AgriPAM_competition_presentation.pptx", W, H)
+    build_pptx([p], OUT / "AgriPAM_competition_poster.pptx", PW, p.h)
     problems = []
     if preview_dir:
         prev = Path(preview_dir)

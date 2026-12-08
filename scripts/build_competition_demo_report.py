@@ -24,7 +24,7 @@ def main() -> None:
     model_file = ROOT / "machine_learning" / "model_cross_validation_summary.tsv"
 
     summary = {
-        "project": "AgriPAM-AI",
+        "project": "AgriPAM",
         "organism": "Paenibacillus polymyxa",
         "system": "Type I-C",
         "inferred_pam": "5'-TTC",

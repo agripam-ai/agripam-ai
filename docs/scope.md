@@ -1,8 +1,8 @@
-# RhizoForge-Select scope
+# AgriPAM scope
 
 ## Product architecture
 
-**RhizoForge-Select** is the competition-facing product. **AgriPAM-AI** is its current evidence engine. The engine reads a FASTA or NCBI accession, summarizes the chassis, identifies candidate Type I-C 5′-TTC targets, scores sequence quality and exports auditable designs.
+**AgriPAM** is the software. It was called **RhizoForge-Select** for the competition, when *AgriPAM-AI* named only the evidence engine inside it, and then **AgriPAM-AI** once the engine's name was used for the whole thing. The manuscript and the Python package use *AgriPAM*, so this document does too; the public repository (`agripam-ai/agripam-ai`) and the released deliverables still carry *AgriPAM-AI* and are not renamed. The engine reads a FASTA or NCBI accession, summarizes the chassis, identifies candidate Type I-C 5′-TTC targets, scores sequence quality and exports auditable designs.
 
 The next application layer can use the same ranking engine to design a regulatory edit in a validated beneficial strain such as B34, with a defined *F. oxysporum* biocontrol assay as the endpoint.
 
@@ -29,7 +29,7 @@ This is a testable hypothesis, not a result established by the current genome su
 
 ## Recommended competition framing
 
-Present RhizoForge-Select as a **closed-loop design and validation system**:
+Present AgriPAM as a **closed-loop design and validation system**:
 
 1. Learn chassis constraints from genomes.
 2. Rank an editor and guide for the selected chassis.

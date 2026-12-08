@@ -1,15 +1,15 @@
-# AgriPAM-AI: engine details
+# AgriPAM: engine details
 
 AI-guided, chassis-aware genome-editing design for agricultural microbial synthetic communities.
 
-The current release contains the **AgriPAM-AI evidence engine**. It ranks host-compatible CRISPR designs from comparative defense genomics and provides an interactive genome-analysis workflow. The biocontrol claim for a named strain such as B34 remains a prospective application hypothesis until activity is measured.
+The current release contains the **AgriPAM evidence engine**. It ranks host-compatible CRISPR designs from comparative defense genomics and provides an interactive genome-analysis workflow. The biocontrol claim for a named strain such as B34 remains a prospective application hypothesis until activity is measured.
 
 ## Competition package
 
 The complete competition materials are in `deliverables/`:
 
-- `final/AgriPAM-AI_competition_presentation.pptx` (12 slides with speaker notes)
-- `final/AgriPAM-AI_competition_poster.pptx`
+- `final/AgriPAM_competition_presentation.pptx` (12 slides with speaker notes)
+- `final/AgriPAM_competition_poster.pptx`
 - `NARRATION_SCRIPT.md` (eight-minute script)
 - `COMPETITION_PROJECT_REPORT.md`
 - `COMPETITION_COMPLIANCE_AUDIT.md`
@@ -53,7 +53,7 @@ The **Parts & constructs** tab builds a checked DNA construct for the chosen edi
 
 ## Competition demonstration
 
-AgriPAM-AI includes a judge-facing Streamlit application that explicitly
+AgriPAM includes a judge-facing Streamlit application that explicitly
 separates the **Genome workspace** for an uploaded strain from the fixed
 **Reference discovery: comparative P. polymyxa study**. The reference
 PAM model, TTC designer and evidence tabs are labelled as precomputed reference

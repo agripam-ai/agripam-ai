@@ -2,7 +2,7 @@
 
 ## Claim to test
 
-AgriPAM-AI predicts that a native Type I-C system in *P. polymyxa*
+AgriPAM predicts that a native Type I-C system in *P. polymyxa*
 recognizes a 5'-TTC PAM. Computational evidence is not treated as functional
 validation.
 
@@ -34,7 +34,7 @@ validation.
 
 - Sequencing and assembly QC report.
 - Type I-C locus map and PCR/Sanger confirmation table.
-- Candidate and off-target report exported by AgriPAM-AI.
+- Candidate and off-target report exported by AgriPAM.
 - Raw replicate-level experimental measurements.
 - Effect sizes with confidence intervals and an explicitly defined exclusion log.
 - Final status: supported, not supported, or inconclusive.

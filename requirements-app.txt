@@ -1,4 +1,8 @@
 streamlit>=1.38,<2
+# See the note in pyproject.toml: pyarrow 22+ requires numpy >= 2, which
+# contradicts the numpy pin above and breaks the application on a clean
+# install.
+pyarrow>=7,<22
 numpy>=1.24,<1.27
 pandas>=2,<2.1
 openpyxl>=3.1,<4

@@ -1,0 +1,4 @@
+evaluation	rows	spearman_model	spearman_gc_baseline	note
+crisprHAL TevSpCas9 held-out split	5049	0.7012	-0.2802	The authors' own test split; same organism and library as training.
+Yu 2024 GSE196911 purine library	105	0.1059	-0.1635	Different organism, library and readout (curated depletion outcome, higher = more active); contexts cut from the released 60-nt window, 637 row(s) dropped for insufficient flank or no NGG.
+Hawkins 2020 GFP cross-species (B. subtilis)	0			Not evaluated: the release gives spacer sequences of length [20] with no flanking bases, and this model needs a 37-nt context. Building one would require the source genomes; the cross-species transfer is therefore untested here rather than estimated.

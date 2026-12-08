@@ -1,0 +1,31 @@
+{
+  "model": "ridge regression on positional nucleotide and dinucleotide features",
+  "alpha": 10.0,
+  "random_seed": 42,
+  "training_dataset": "crisprHAL TevSpCas9 training split (published)",
+  "training_rows": 20195,
+  "context_length": 37,
+  "evaluations": [
+    {
+      "evaluation": "crisprHAL TevSpCas9 held-out split",
+      "rows": 5049,
+      "spearman_model": 0.7012,
+      "spearman_gc_baseline": -0.2802,
+      "note": "The authors' own test split; same organism and library as training."
+    },
+    {
+      "evaluation": "Yu 2024 GSE196911 purine library",
+      "rows": 105,
+      "spearman_model": 0.1059,
+      "spearman_gc_baseline": -0.1635,
+      "note": "Different organism, library and readout (curated depletion outcome, higher = more active); contexts cut from the released 60-nt window, 637 row(s) dropped for insufficient flank or no NGG."
+    },
+    {
+      "evaluation": "Hawkins 2020 GFP cross-species (B. subtilis)",
+      "rows": 0,
+      "spearman_model": null,
+      "spearman_gc_baseline": null,
+      "note": "Not evaluated: the release gives spacer sequences of length [20] with no flanking bases, and this model needs a 37-nt context. Building one would require the source genomes; the cross-species transfer is therefore untested here rather than estimated."
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-project_name: AgriPAM-AI
+project_name: AgriPAM
 analysis_date_started: 2026-09-09
 # All scripts use this seed (SEED = 42 in each script). An earlier placeholder, 20260909, was never read by code.
 random_seed: 42

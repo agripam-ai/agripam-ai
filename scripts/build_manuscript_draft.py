@@ -49,6 +49,64 @@ REFS = {
 _order: list[str] = []
 
 
+#: What each application window is for. Keyed by the window's own label, so
+#: that the table is numbered from the application rather than by hand.
+WINDOWS = {
+    "Start here": (
+        "Orient the user; show why a PAM alone is not enough; compare the editing routes; a ten-step project plan whose progress reflects the bank, the design decision and the genome",
+        "Choices on screen; the project objective and its readout",
+        "Route comparison, on-screen plan, project brief carried to window 3"),
+    "SynCom candidate bank": (
+        "Community design, ranked community alternatives, gap analysis, chassis ranking; native-bank evidence and PAM reference panels",
+        "Bank workbook (strains, traits, compatibility)",
+        "Ranked alternative communities, the chosen community, gaps, chassis ranking, robustness, results workbook"),
+    "Genome evaluation": (
+        "The chosen chassis from assembly to ranked edit sites and a multi-objective design portfolio; an objective-aware route recommendation that sets aside candidates overlapping functions the user asked to preserve",
+        "FASTA, reads or NCBI accession; optional mobile-element reference; the community decision from window 2",
+        "Route recommendation, tables, logs and version record in one ZIP"),
+    "Agricultural editing knowledgebase": (
+        "What is known about editing agricultural microbes; curator import, merge and withdrawal of records; protocol planner",
+        "Search terms; optional reviewed records",
+        "Filtered evidence, merge counts, protocol"),
+    "Parts & constructs": (
+        "Assemble and screen a reporter or CRISPRi construct; follow the experiment",
+        "Parts (starter set, Excel, iGEM Registry); neutral region or guide",
+        "FASTA, GenBank, PCR sizes, tracker workbook"),
+    "External validation": (
+        "Check predictions against other laboratories' data; evaluate a frozen held-out table",
+        "Predictions with outcomes joined afterwards", "Correlations, controls, report"),
+    "Software & reproducibility": (
+        "Editing-system atlas; reproducibility contract",
+        "None", "Versions, seeds, checksums, commands"),
+}
+
+
+def window_rows():
+    """Table 1's rows, in the order the application shows its windows.
+
+    The order is read out of ``app/streamlit_app.py``'s ``DISPLAY_ORDER``
+    rather than typed here. Table 1 claims the windows are "ordered by the
+    sequence of work"; when somebody reorders the tabs, that claim has to
+    follow them, and a table of hand-numbered rows would quietly stop being
+    true. An unknown or missing window is an error, not a silent omission.
+    """
+    source = (ROOT / "app/streamlit_app.py").read_text(encoding="utf-8")
+    block = re.search(r"DISPLAY_ORDER = \[(.*?)\]", source, re.S)
+    if block is None:
+        raise SystemExit("app/streamlit_app.py: no DISPLAY_ORDER to read the "
+                         "window order from; Table 1 cannot be numbered")
+    order = re.findall(r'"([^"]+)"', block.group(1))
+    unknown = [w for w in order if w not in WINDOWS]
+    missing = [w for w in WINDOWS if w not in order]
+    if unknown or missing:
+        raise SystemExit(
+            "Table 1 and the application disagree about the windows: "
+            "%s in the application but not described here; %s described here "
+            "but not shown by the application."
+            % (unknown or "none", missing or "none"))
+    return [(w,) + WINDOWS[w] for w in order]
+
+
 def c(*keys: str) -> str:
     nums = []
     for k in keys:
@@ -118,12 +176,12 @@ def build() -> str:
     md = []
     add = md.append
 
-    add("# AgriPAM-AI: open software that takes a microbial bank to a designed community, an editing target and a screened construct, with an application to an agricultural bank\n")
+    add("# AgriPAM: open software that takes a microbial bank to a designed community, an editing target and a screened construct, with an application to an agricultural bank\n")
     add("Working draft (software article with an application). Organism names follow the manuscript convention (G. species). Items in brackets [TO CONFIRM …] and [EXPERIMENT …] can only be supplied by the laboratory and must be resolved before submission.\n")
 
     add("# Abstract\n")
     add(f"**Background.** Laboratories that hold banks of tested isolates lack a tool that links the design of a community to the genome edit that would improve it: a tested bank is not yet a designed community, and adding a function by editing raises the question of which member to edit. "
-        f"**Results.** We present AgriPAM-AI, open software (a Python library and a seven-window web application driven by an Excel workbook; {sb['lib']:,} lines of library code and {sb['app']:,} of application code, with an automated test suite) that (i) assembles a community of two or more components, bacteria and fungi, from scored agronomic traits and pairwise compatibility, behind a biosafety gate; "
+        f"**Results.** We present AgriPAM, open software (a Python library and a seven-window web application driven by an Excel workbook; {sb['lib']:,} lines of library code and {sb['app']:,} of application code, with an automated test suite) that (i) assembles a community of two or more components, bacteria and fungi, from scored agronomic traits and pairwise compatibility, behind a biosafety gate; "
         f"(ii) ranks each member as an editing chassis by compatibility, dispensability and editing precedent; (iii) identifies editing targets, by inferring a native protospacer-adjacent motif (PAM) from spacer evidence across all 64 three-base motifs and by scanning introduced editors; "
         f"and (iv) assembles a screened standard-parts construct and tracks the experiment, with every output versioned and checksummed. On a laptop the community analysis of a 35-strain bank takes milliseconds and a 5 Mb genome is scanned for candidate targets in {sb['scan5']:.1f} s. "
         f"We applied the software to a bank of {f['n_bact']} bacterial isolates, {f['n_bfun']} beneficial fungi and {f['n_pfun']} fungal pathogens. It showed that the strains leading the functional rankings carry biosafety flags, that the strongest bacterial antagonists inhibit the strongest fungal antagonist, and that a fungal anchor supplies the biocontrol that no eligible bacterium provides. "
@@ -139,27 +197,19 @@ def build() -> str:
         f"PAM tools infer or measure the motif of a native system {c('spacer2pam', 'leenay')}; part catalogues and portable vectors supply standard parts for many bacterial hosts {c('igem', 'seva')}; "
         f"and experimental strategies can edit chosen members inside a community {c('rubin')}. One recent review anticipates that integrating machine learning and gene editing will improve SynCom formulation {c('review_engineering')}, which presents that integration as future work. "
         f"In the sources we examined, we did not find a workflow that connects the choice of community, the choice of the member to edit, the design of the edit, and the construct and its follow-up in one auditable chain.\n")
-    add(f"Here we describe such a workflow as software, AgriPAM-AI, and apply it to a laboratory bank. Our contributions are: (i) a single open application and library, run from one Excel workbook, that carries the chain from bank to tracker; a community design step that scores bacteria and fungi and respects a biosafety gate; a dispensability-based rule for choosing which member to edit; "
+    add(f"Here we describe such a workflow as software, AgriPAM, and apply it to a laboratory bank. Our contributions are: (i) a single open application and library, run from one Excel workbook, that carries the chain from bank to tracker; a community design step that scores bacteria and fungi and respects a biosafety gate; a dispensability-based rule for choosing which member to edit; "
         f"native PAM inference with stability checks and frozen-prediction validation; and a standard-parts construct designer with an experiment tracker; (ii) a reproducibility layer (fixed seeds, checksums, automated tests, a documented workflow for every window); and (iii) an application to a real bank. We state throughout what the results do and do not show.\n")
 
     add("# Results\n")
     add("## The software\n")
-    add(f"AgriPAM-AI is a Python library (agripam/, {sb['lib']:,} lines) with a web application (app/, {sb['app']:,} lines) built on Streamlit, and command-line scripts ({sb['scripts']:,} lines) that regenerate every table and figure. Tabular data use pandas {c('pandas')} and Excel input and output use openpyxl; the learned PAM model uses scikit-learn {c('sklearn')}. "
+    add(f"AgriPAM is a Python library (agripam/, {sb['lib']:,} lines) with a web application (app/, {sb['app']:,} lines) built on Streamlit, and command-line scripts ({sb['scripts']:,} lines) that regenerate every table and figure. Tabular data use pandas {c('pandas')} and Excel input and output use openpyxl; the learned PAM model uses scikit-learn {c('sklearn')}. "
         f"Figure 1 shows the architecture. The user supplies up to four inputs (a bank workbook, a genome, a parts list and, for validation, a held-out table) and obtains tables, a results workbook, construct files and a provenance record. The application has seven windows, ordered by the sequence of work (Table 1); the interface offers a selectable text size and a collapsible in-app summary of how the software works.\n")
-    add("![**Figure 1.** Architecture of AgriPAM-AI: four inputs, seven application windows, four outputs, and the library modules beneath.](figures/Fig1_architecture.png)\n")
+    add("![**Figure 1.** Architecture of AgriPAM: four inputs, seven application windows, four outputs, and the library modules beneath.](figures/Fig1_architecture.png)\n")
     add("**Table 1.** The seven windows: purpose, input and output.\n")
     add("| Window | Purpose | Input | Output |")
     add("|---|---|---|---|")
-    for row in [
-        ("1 Start here", "Orient the user; show why a PAM alone is not enough; a ten-step project plan", "Choices on screen", "On-screen plan"),
-        ("2 Genome evaluation", "One genome from assembly to ranked edit sites and a multi-objective design portfolio", "FASTA, reads or NCBI accession; optional mobile-element reference", "Tables, logs and version record in one ZIP"),
-        ("3 SynCom candidate bank", "Community design, gap analysis, chassis ranking; native-bank evidence and PAM reference panels", "Bank workbook (strains, traits, compatibility)", "Community, gaps, chassis ranking, robustness, results workbook"),
-        ("4 Agricultural editing knowledgebase", "What is known about editing agricultural microbes; protocol planner", "Search terms; optional reviewed records", "Filtered evidence, protocol"),
-        ("5 Parts & constructs", "Assemble and screen a reporter or CRISPRi construct; follow the experiment", "Parts (starter set, Excel, iGEM Registry); neutral region or guide", "FASTA, GenBank, PCR sizes, tracker workbook"),
-        ("6 External validation", "Check predictions against other laboratories' data; evaluate a frozen held-out table", "Predictions with outcomes joined afterwards", "Correlations, controls, report"),
-        ("7 Software & reproducibility", "Editing-system atlas; reproducibility contract", "None", "Versions, seeds, checksums, commands"),
-    ]:
-        add("| " + " | ".join(row) + " |")
+    for position, (window, purpose, inp, outp) in enumerate(window_rows(), start=1):
+        add("| %d %s | %s | %s | %s |" % (position, window, purpose, inp, outp))
     add("")
     add("### Inputs and outputs\n")
     add("The bank workbook has one row per strain with its kind (bacterium or fungus), biosafety fields, editing precedent and function scores from 0 to 5, where a blank means not tested and is never imputed; two further sheets hold fungus and bacterium compatibility. A downloadable template and a filled synthetic example are provided. "
@@ -168,7 +218,8 @@ def build() -> str:
     add("The software does not assume a PAM. For a native system, the discovery step tests all 64 three-base motifs against the protospacers matched by the organism's own spacers, corrects for multiple testing, and reports only motifs with enough observations; it never falls back to a default motif. For introduced editors it scans fixed, published motifs: SpCas9 (NGG), Cas12a (TTTV) and dCas9 for CRISPRi (NGG). "
         "The 5′-TTC motif reported below is the output of the native inference for the P. polymyxa reference panel, not a property assumed for every isolate; the dedicated 5′-TTC designer and scan are conveniences for that result, and a different isolate must be analysed on its own spacer evidence. Isolates with no detected CRISPR-Cas system receive only the introduced-editor scans.\n")
     add("### Reproducibility, testing and performance\n")
-    add(f"Random procedures use a fixed seed (42); outputs carry SHA-256 checksums and version records; a reproducibility contract in window 7 lists the commands that rebuild every result. The automated suite ({sb['suite'].lower()}) covers the scoring rules, file parsers, construct screens and target scanning; the interface layer is tested less thoroughly, and one optional interface test is known to fail under the current Streamlit test harness. "
+    add(f"Random procedures use a fixed seed (42); outputs carry SHA-256 checksums and version records; a reproducibility contract in window 7 lists the commands that rebuild every result. The automated suite ({sb['suite'].lower()}) covers the scoring rules, file parsers, construct screens and target scanning, and three end-to-end interface tests drive the application as a user would: one evaluates a genome in window 3 and checks the result, one loads a bank workbook in window 2 and reads back the ranked community alternatives, and one carries a community decision from window 2 to window 3, so a library module or a hand-off that stopped being reachable from the interface would fail the suite on screen; the interface layer is still tested less thoroughly than the library. "
+        "The suite runs in continuous integration on the public repository, on every push and pull request, under both runners the project documents and on two interpreters: Python 3.9, the lowest the package declares, and Python 3.11. The two resolve different Streamlit releases, and a suite exercised against only one of them passed while a form interaction failed on the other. "
         f"Timings on {sb['machine']} were: reading the 35-strain bank and assembling a community with a 2,000-weighting robustness check, about 0.01 s; assembling and screening a reporter construct with 750-bp arms, about 0.002 s; the leave-one-group-out PAM stability check, about 1 s; scanning a 1 Mb genome for 5′-TTC targets, {sb['scan1']:.1f} s, and a 5 Mb genome, {sb['scan5']:.1f} s ({sb['cand5']}); and a SpCas9 (NGG) scan of 1 Mb, {sb['spcas']['seconds']:.1f} s ({sb['spcas']['note']}). "
         f"Time grows roughly linearly with genome length, so the interactive scans are practical for bacterial genomes.\n")
     add("### Design choices\n")
@@ -222,6 +273,25 @@ def build() -> str:
         f"Transfer of E. coli activity to B. subtilis for {f['hk_n']} sequence-matched guides gave ρ = {f['hk_rho']} (95% interval {f['hk_lo']}–{f['hk_hi']}), i.e. partial transfer {c('hawkins')}. "
         f"A sequence model fitted on the released training guides of a bacterial Cas9 data set reached ρ = {f['ch_rho']} on {f['ch_n']:,} held-out guides, against {f['ch_base']} for a GC-only baseline {c('crisprhal')}. "
         f"These benchmarks test guide ranking in other genomes; they do not test the TTC PAM or any member of the bank.\n")
+    # The trained sequence model is reported here, including the part that did
+    # not work. A transfer that fails is a result about the method's reach.
+    ga_path = ROOT / "machine_learning/guide_activity_benchmark.json"
+    if ga_path.is_file():
+        ga = json.loads(ga_path.read_text())
+        ga_rows = {row["evaluation"].split(" ")[0]: row for row in ga["evaluations"]}
+        held = ga_rows.get("crisprHAL", {})
+        transfer = ga_rows.get("Yu", {})
+        add(f"We also asked whether a sequence model adds to the deterministic ranking. A ridge regression on positional "
+            f"nucleotide and dinucleotide features was trained on the published crisprHAL TevSpCas9 split "
+            f"({ga['training_rows']:,} guides) and evaluated on the authors' own held-out split "
+            f"({held.get('rows', 0):,} guides): Spearman {held.get('spearman_model')}, against {held.get('spearman_gc_baseline')} "
+            f"for a GC-fraction baseline, which points the wrong way. Transferred to an independent library in a "
+            f"different organism with a different readout ({transfer.get('rows', 0)} guides with a reconstructible context), "
+            f"the same model reached only {transfer.get('spearman_model')}. A cross-species comparison was not possible: the "
+            f"Hawkins 2020 release gives 20-nt spacers without flanking sequence, so that transfer is untested here rather "
+            f"than estimated. We therefore report predicted activity beside the deterministic evidence and do not let it "
+            f"enter any ranking: within the library it was trained on it is informative, and across libraries it is not yet "
+            f"shown to be.\n")
     add("![**Figure 4.** Frozen-prediction benchmarks with their controls.](figures/Fig5_validation.png)\n")
     add("## From parts to bench\n")
     add(f"The construct designer assembles either a reporter insertion between genome-derived homology arms or a CRISPRi guide cassette from standard parts (starter set, user sheet or the iGEM Registry {c('igem')}). "
@@ -262,7 +332,7 @@ def build() -> str:
     add("The library is written in Python (3.9 or later) and organised by role: syncom and syncom_io (community scoring and workbook input/output), core and workflow (genome analysis), editor_targeting and pam_discovery (targets), multiobjective (portfolio), validation (held-out evaluation), and biobricks and parts_io (parts and constructs). The web application (Streamlit) imports the library and adds no scoring logic of its own, so every number on screen can be reproduced from the command line. "
         "External specialist tools (CRISPRCasTyper, DefenseFinder, FastANI, Parsnp, IQ-TREE) are optional: when one is not installed, its module reports 'not analysed' rather than returning a partial result. A container recipe is provided for a fixed environment. The optional iGEM Registry fetch needs internet access.\n")
     add("## Software, data and code availability\n")
-    add("AgriPAM-AI is open source under the MIT licence. The code, the data tables and the documentation are at https://github.com/agripam-ai/agripam-ai, and the application can be used online at https://agripam-ai.streamlit.app [TO CONFIRM: move to the permanent repository of the authors and deposit a versioned archive with a DOI (for example Zenodo) at submission]. "
+    add("AgriPAM is open source under the MIT licence. The code, the data tables and the documentation are at https://github.com/agripam-ai/agripam-ai, and the application can be used online at https://agripam-ai.streamlit.app; both addresses keep the software's former name, AgriPAM-AI, and serve this same software [TO CONFIRM: move to the permanent repository of the authors and deposit a versioned archive with a DOI (for example Zenodo) at submission]. "
         "A clean installation from requirements.txt (Python 3.9 or later, or the provided Docker image) passes the automated test suite. Appendix S1 to S10 and the software input workbook accompany the paper. Random procedures use seed 42, and outputs carry SHA-256 checksums. "
         "The online instance runs single-user on a shared host; the full genome workflow needs the specialist tools listed in environment-full.yml, which the online instance does not include.\n")
 
@@ -273,6 +343,26 @@ def build() -> str:
     for _, r in f["s2"].head(10).iterrows():
         add(f"| {int(r['rank'])} | {r['strain']} | {n.get(r['strain'], '')} | {int(r['total_score'])} | {r['mean_intensity']} | {int(r['positive_function_groups (of 7)'])} |")
     add("")
+    # The species beside a code is the one claim in this table a reader cannot
+    # check, so where the project's sources disagree about one, say so under
+    # the table rather than letting the printed name look settled. The text is
+    # taken from Appendix S10's identity cross-check, so it cannot drift from
+    # the appendix.
+    clash = f["qc"].get("Identity cross-check with the project cohort table", "")
+    if clash and clash != "no conflicts":
+        add("*Identity note.* The project's sources do not agree on every "
+            "species in this table: " + str(clash) + ". The appendix tables "
+            "and this table print the laboratory workbook's own reading, "
+            "which for B39 is also what the investigator declared on "
+            "6 December 2026; the project cohort table and the strain "
+            "preservation records read deposit 223 as *Ectopseudomonas "
+            "mendocina*. Nothing here resolves the disagreement, and B39 "
+            "should carry 16S or genome confirmation before its species is "
+            "relied on \u2014 not least because the risk-group-2 note on the "
+            "basionym *Pseudomonas mendocina* applies only under the "
+            "*Ectopseudomonas* reading, so the two readings differ in how "
+            "cautious they are. [TO CONFIRM: sequence-based identification "
+            "of B39.]\n")
     add("**Table 3.** Communities assembled by the software (Appendix workbook 'analysis results').\n")
     add("| Scenario | Members | Functions missing | Top chassis | Not ranked (biosafety flag) |")
     add("|---|---|---|---|---|")

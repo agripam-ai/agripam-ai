@@ -1,4 +1,4 @@
-name: rhizoforge-select
+name: agripam
 channels:
   - conda-forge
   - bioconda

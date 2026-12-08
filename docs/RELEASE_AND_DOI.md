@@ -5,7 +5,7 @@ the checks below pass on the exact commit intended for publication.
 
 ## 1. Confirm release metadata
 
-- Replace `AgriPAM-AI team` in `CITATION.cff` and `.zenodo.json` with the final
+- Replace `AgriPAM team` in `CITATION.cff` and `.zenodo.json` with the final
   creator list in publication order.
 - Add affiliations and ORCID identifiers where available.
 - Confirm the MIT licence and public contact address.
@@ -17,7 +17,7 @@ the checks below pass on the exact commit intended for publication.
 ```bash
 git status --short
 python -m unittest discover -s tests
-docker build -t agripam-ai:1.0.0 .
+docker build -t agripam:1.0.0 .
 git diff --check
 ```
 
@@ -42,7 +42,7 @@ new deposit when a GitHub release is published.
 After the final commit has been pushed and reviewed:
 
 ```bash
-git tag -a v1.0.0 -m "AgriPAM-AI v1.0.0 competition and manuscript release"
+git tag -a v1.0.0 -m "AgriPAM v1.0.0 competition and manuscript release"
 git push origin main
 git push origin v1.0.0
 ```
