@@ -273,6 +273,25 @@ def build() -> str:
         f"Transfer of E. coli activity to B. subtilis for {f['hk_n']} sequence-matched guides gave ρ = {f['hk_rho']} (95% interval {f['hk_lo']}–{f['hk_hi']}), i.e. partial transfer {c('hawkins')}. "
         f"A sequence model fitted on the released training guides of a bacterial Cas9 data set reached ρ = {f['ch_rho']} on {f['ch_n']:,} held-out guides, against {f['ch_base']} for a GC-only baseline {c('crisprhal')}. "
         f"These benchmarks test guide ranking in other genomes; they do not test the TTC PAM or any member of the bank.\n")
+    # The trained sequence model is reported here, including the part that did
+    # not work. A transfer that fails is a result about the method's reach.
+    ga_path = ROOT / "machine_learning/guide_activity_benchmark.json"
+    if ga_path.is_file():
+        ga = json.loads(ga_path.read_text())
+        ga_rows = {row["evaluation"].split(" ")[0]: row for row in ga["evaluations"]}
+        held = ga_rows.get("crisprHAL", {})
+        transfer = ga_rows.get("Yu", {})
+        add(f"We also asked whether a sequence model adds to the deterministic ranking. A ridge regression on positional "
+            f"nucleotide and dinucleotide features was trained on the published crisprHAL TevSpCas9 split "
+            f"({ga['training_rows']:,} guides) and evaluated on the authors' own held-out split "
+            f"({held.get('rows', 0):,} guides): Spearman {held.get('spearman_model')}, against {held.get('spearman_gc_baseline')} "
+            f"for a GC-fraction baseline, which points the wrong way. Transferred to an independent library in a "
+            f"different organism with a different readout ({transfer.get('rows', 0)} guides with a reconstructible context), "
+            f"the same model reached only {transfer.get('spearman_model')}. A cross-species comparison was not possible: the "
+            f"Hawkins 2020 release gives 20-nt spacers without flanking sequence, so that transfer is untested here rather "
+            f"than estimated. We therefore report predicted activity beside the deterministic evidence and do not let it "
+            f"enter any ranking: within the library it was trained on it is informative, and across libraries it is not yet "
+            f"shown to be.\n")
     add("![**Figure 4.** Frozen-prediction benchmarks with their controls.](figures/Fig5_validation.png)\n")
     add("## From parts to bench\n")
     add(f"The construct designer assembles either a reporter insertion between genome-derived homology arms or a CRISPRi guide cassette from standard parts (starter set, user sheet or the iGEM Registry {c('igem')}). "

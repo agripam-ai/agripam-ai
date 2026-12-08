@@ -32,6 +32,20 @@
   not start on Python 3.11.
 - The suite runs in continuous integration on every push and pull request, on
   Python 3.9 and 3.11, under both `unittest` and `pytest`.
+- `agripam.guide_activity` adds the project's first shipped learned component:
+  a ridge regression on positional nucleotide and dinucleotide features,
+  trained on the published crisprHAL TevSpCas9 split. It reaches Spearman 0.70
+  on that library's held-out split, where a GC baseline points the wrong way,
+  and only 0.11 on an independent library in another organism. It is therefore
+  displayed beside the deterministic evidence and never enters a ranking; a
+  route that is not NGG-3'-20 nt, or a site whose context cannot be read, is
+  reported as not scored rather than as inactive.
+- The interactive learning panel no longer accepts an editing system and an
+  intended edit that contradict each other. Choosing SpCas9 with "repression
+  without changing DNA", or dCas9 with "precise DNA change", previously
+  reported the action stage as ready, teaching the misconception the panel
+  exists to prevent. Its mislabelled "Educational objective" selector is now
+  "Intended edit".
 
 All notable changes to AgriPAM are documented here. The project follows
 [Semantic Versioning](https://semver.org/).

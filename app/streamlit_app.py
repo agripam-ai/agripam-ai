@@ -24,7 +24,7 @@ from agripam.mobile_references import build_tiered_mobile_reference  # noqa: E40
 from agripam.workflow import assemble_reads, read_gff, run_genome_workflow, tool_inventory, zip_results  # noqa: E402
 from agripam.validation import ValidationConfig, evaluate_ablations, evaluate_predictions, permuted_outcome_control  # noqa: E402
 from agripam.visualization import build_editor_target_explorer, build_introduced_editor_funnel, build_strategy_map, build_target_explorer  # noqa: E402
-from agripam import community_ranking, knowledgebase, syncom  # noqa: E402
+from agripam import community_ranking, guide_activity, knowledgebase, syncom  # noqa: E402
 from agripam.editor_targeting import EDITOR_PRESETS, scan_editor_targets  # noqa: E402
 
 
@@ -251,7 +251,7 @@ with tabs[0]:
     with learning_a:
         learning_nuclease = st.selectbox("Editing system", list(nuclease_models), key="learning_nuclease")
         learning_goal = st.selectbox(
-            "Educational objective",
+            "Intended edit",
             ["Precise DNA change", "Gene disruption", "Gene repression without changing DNA"],
             key="learning_goal",
         )
@@ -278,13 +278,35 @@ with tabs[0]:
     pam_supported = learning_pam == "Compatible PAM/target rule present"
     pam_unknown = learning_pam == "PAM/target rule unknown"
     guide_supported = learning_guide == "Unique candidate"
-    repression_route = learning_nuclease == "CRISPRi with dCas9" or learning_goal == "Gene repression without changing DNA"
-    repair_supported = learning_repair or repression_route
+    # The editing system and the intended edit have to agree, and this panel
+    # used to let them contradict each other: picking SpCas9 with "repression
+    # without changing DNA", or dCas9 with "precise DNA change", both reported
+    # the action stage as ready. That taught the misconception the panel exists
+    # to prevent, so an incompatible pair is now a blocked stage with a reason.
+    cleaving_nuclease = learning_nuclease in (
+        "SpCas9 (introduced tool)", "Cas12a/Cpf1 (introduced tool)")
+    dead_nuclease = learning_nuclease == "CRISPRi with dCas9"
+    wants_repression = learning_goal == "Gene repression without changing DNA"
+    wants_dna_change = learning_goal in ("Precise DNA change", "Gene disruption")
+    if dead_nuclease and wants_dna_change:
+        system_goal_conflict = (
+            "dCas9 is catalytically dead: it binds without cutting, so it cannot make a "
+            "precise DNA change or disrupt a gene at the sequence level. Choose an active "
+            "nuclease, or change the intended edit to repression.")
+    elif cleaving_nuclease and wants_repression:
+        system_goal_conflict = (
+            "%s cleaves DNA. Repression without changing DNA needs a catalytically dead "
+            "effector such as dCas9, or a different strategy." % learning_nuclease.split(" (")[0])
+    else:
+        system_goal_conflict = ""
+    repression_route = (dead_nuclease or wants_repression) and not system_goal_conflict
+    repair_supported = (learning_repair or repression_route) and not system_goal_conflict
     stage_states = [
         ("1", "Target rule", "Ready" if pam_supported else "Unknown" if pam_unknown else "Blocked"),
         ("2", "Guide", "Ready" if guide_supported else "Unknown" if learning_guide == "Not evaluated" else "Blocked"),
         ("3", "Delivery", "Ready" if learning_delivery else "Unverified"),
-        ("4", "Repair/action", "Ready" if repair_supported else "Missing"),
+        ("4", "Repair/action",
+         "Blocked" if system_goal_conflict else "Ready" if repair_supported else "Missing"),
         ("5", "Validation", "Required"),
     ]
     stage_columns = st.columns(5)
@@ -292,6 +314,9 @@ with tabs[0]:
     for stage_column, (number, label, state) in zip(stage_columns, stage_states):
         stage_column.markdown(f"**{number}. {label}**")
         stage_column.markdown(f"{state_icons[state]} {state}")
+    if system_goal_conflict:
+        # Say why it is blocked. A blocked stage with no reason teaches nothing.
+        st.warning(system_goal_conflict, icon=":material/block:")
 
     pam_color = "#1B8A5A" if pam_supported else "#D08A00" if pam_unknown else "#C83E4D"
     guide_color = "#1B8A5A" if guide_supported else "#D08A00" if learning_guide == "Not evaluated" else "#C83E4D"
@@ -2942,6 +2967,43 @@ with tabs[2], st.expander("Editor-specific target designer: TTC, NGG and TTTV", 
                 )
             else:
                 table.insert(0, "candidate_id", ["AGP%04d" % i for i in range(1, len(table) + 1)])
+                # Predicted relative activity, shown and never ranked on. The
+                # model is trained on an E. coli SpCas9 library; it reaches
+                # Spearman 0.70 on that library's held-out split but only 0.11
+                # on a different library, so it is reported beside the
+                # deterministic evidence rather than folded into it. A route
+                # that is not NGG-3'-20 nt, or a site too close to a contig
+                # edge, is reported as not scored -- never as inactive.
+                activity_model = guide_activity.load_default_model(ROOT)
+                if activity_model is None:
+                    st.caption(
+                        "Predicted relative activity is unavailable: no trained model is present. "
+                        "Run `python scripts/train_guide_activity_model.py` to produce one."
+                    )
+                elif not guide_activity.is_scorable_route(
+                        selected_route["pam_pattern"], selected_route["pam_side"], length):
+                    st.caption(
+                        "Predicted relative activity applies only to a 20-nt guide with a 3' NGG PAM, "
+                        "the geometry of the training library. It is not reported for this route."
+                    )
+                else:
+                    sequence_by_contig = {str(name): str(seq).upper() for name, seq in records}
+                    contexts = [guide_activity.context_for_candidate(sequence_by_contig, row)
+                                for row in table.to_dict("records")]
+                    scores = activity_model.predict_or_none(
+                        [c if c is not None else "" for c in contexts])
+                    table["predicted_relative_activity"] = [
+                        round(value, 3) if value is not None else "not scored" for value in scores]
+                    scored = sum(1 for value in scores if value is not None)
+                    st.caption(
+                        "Predicted relative activity: %d of %d candidates scored by a sequence model "
+                        "trained on the published crisprHAL TevSpCas9 library (Spearman 0.70 on that "
+                        "library's held-out split, 0.11 on an independent library). It predicts "
+                        "relative activity only, not editing success, and it does not affect the "
+                        "ranking or any other column. 'not scored' means the context could not be "
+                        "read, never that the site is inactive."
+                        % (scored, len(table))
+                    )
                 table["evidence_scope"] = selected_route["evidence"]
                 table["model_status"] = ("PAM-compatible; gene consequence, delivery, repair and off-target "
                                          "validation required")
