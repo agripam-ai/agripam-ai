@@ -1,6 +1,16 @@
 # Changelog
 
-## 1.0.0 - 2026-12-07
+All notable changes to AgriPAM are documented here. The project follows
+[Semantic Versioning](https://semver.org/).
+
+## Unreleased
+
+- Confirm creator names, affiliations and ORCID identifiers in `CITATION.cff`
+  and `.zenodo.json`.
+- Insert the concept DOI once the Zenodo record is published; it is issued
+  only at publication, while the version DOI below was reserved beforehand.
+
+## 1.0.0 - 2026-12-08
 
 - The software is named **AgriPAM**. The `-AI` suffix was dropped before
   submission: it oversold a program that is mostly deterministic scoring with
@@ -47,18 +57,6 @@
   exists to prevent. Its mislabelled "Educational objective" selector is now
   "Intended edit".
 
-All notable changes to AgriPAM are documented here. The project follows
-[Semantic Versioning](https://semver.org/).
-
-## [Unreleased]
-
-- Confirm creator names, affiliations and ORCID identifiers in `CITATION.cff`
-  and `.zenodo.json`.
-- Insert the concept DOI after the GitHub–Zenodo connection is activated.
-- Insert the version DOI generated for the `v1.0.0` archive.
-
-## [1.0.0] - release pending
-
 ### Added
 
 - Agricultural microbial-bank scoring, compatibility analysis and SynCom design.
@@ -72,4 +70,3 @@ All notable changes to AgriPAM are documented here. The project follows
 
 - Predictions support candidate prioritization; they do not demonstrate editing
   activity, strain-specific locus presence or experimental efficacy.
-

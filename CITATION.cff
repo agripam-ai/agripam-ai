@@ -5,7 +5,7 @@ type: software
 authors:
   - name: "AgriPAM team"
 version: 1.0.0
-date-released: 2026-12-07
+date-released: 2026-12-08
 license: MIT
 # The repository and the live application keep the software's former name,
 # AgriPAM-AI, and serve this same software. These are the addresses the
