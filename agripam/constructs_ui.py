@@ -290,12 +290,26 @@ def render(root: Path) -> None:
             k1, k2, k3 = st.columns(3)
             k1.metric("Constructs designed", analysis["funnel"]["designed"])
             k2.metric("Edit confirmed", analysis["funnel"]["edit_confirmed"])
-            k3.metric("Predicted vs measured ρ", "n/a" if analysis["spearman_rho"] is None else f"{analysis['spearman_rho']:.2f}",
-                      help="Spearman correlation between the predicted score and the normalised effect; needs 5 or more constructs with both.")
+            k3.metric("Predicted vs measured ρ",
+                      "n/a" if analysis["spearman_rho"] is None
+                      else f"{analysis['spearman_rho']:.2f} (n={analysis['n_paired']})",
+                      help="Spearman correlation between the predicted score and the normalised effect, "
+                           "with the number of paired constructs it rests on. Needs 5 or more; a "
+                           "permutation p is shown beside it, because a coefficient from a handful of "
+                           "constructs is not a result on its own.")
             st.bar_chart(pd.DataFrame({"constructs": list(analysis["funnel"].values())}, index=[s.replace("_", " ") for s in analysis["funnel"]]))
             for warning in analysis["warnings"]:
                 st.warning(warning)
             if analysis["spearman_rho"] is not None:
-                st.caption(f"Based on {analysis['n_paired']} constructs with both a predicted score and a measured effect.")
+                st.caption(
+                    "Based on %d construct(s) with both a predicted score and a measured effect. "
+                    "Permutation p = %.3f (2,000 shuffles, seed 42)."
+                    % (analysis["n_paired"], analysis["spearman_permutation_p"]))
+                if analysis["rho_is_unstable"]:
+                    st.warning(
+                        "Fewer than 10 paired constructs: this coefficient is unstable. With unrelated "
+                        "data at n=5, |ρ| reaches 0.8 in roughly one run in eleven, so read the "
+                        "permutation p rather than the coefficient, and do not report ρ alone.",
+                        icon=":material/warning:")
             st.download_button("Download the tracker (.xlsx)", parts_io.tracker_to_xlsx(rows), "construct_tracker.xlsx",
                                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key="bb_tracker_dl")

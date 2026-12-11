@@ -135,6 +135,50 @@ class BioBrickTests(unittest.TestCase):
         rows = parts_io.read_tracker(__import__("io").BytesIO(data))
         self.assertEqual(rows[0]["construct_id"], "K1")
 
+    def test_a_recorded_failure_is_not_counted_as_a_reached_stage(self):
+        """The funnel counted any non-empty cell as the stage having been reached.
+
+        "failed - no colonies", "no" and "not attempted" therefore all counted
+        as an edit confirmed, so a user recording an honest negative made the
+        dashboard report a success.
+        """
+        def row(cid, value):
+            return {"construct_id": cid, "group": "G1", "role_in_experiment": "test",
+                    "replicates": 3, "stage_edit_confirmed": value}
+
+        rows = [row("C1", "failed - no colonies"), row("C2", "no"),
+                row("C3", "not attempted"), row("C4", "2026-12-01 confirmed by Sanger"),
+                row("C5", "RS")]
+        analysis = bb.analyze_tracker(rows)
+        self.assertEqual(analysis["funnel"]["edit_confirmed"], 1)
+        self.assertEqual(analysis["stage_unclear"]["edit_confirmed"], 1)
+        self.assertTrue(any("C5" in warning for warning in analysis["warnings"]))
+
+    def test_stage_states_are_read_not_merely_tested_for_emptiness(self):
+        for value in ("", "no", "pending", "not attempted", "failed", "-", "N/A"):
+            self.assertEqual(bb.stage_state(value), "not done", value)
+        for value in ("yes", "confirmed", "done 12/03/2026", "2026-12-01 by Sanger", "passed"):
+            self.assertEqual(bb.stage_state(value), "done", value)
+        for value in ("RS", "awaiting gel", "see notebook"):
+            self.assertEqual(bb.stage_state(value), "unclear", value)
+
+    def test_small_correlation_carries_a_permutation_p_and_a_warning_flag(self):
+        """A coefficient on five pairs is not a result on its own."""
+        rows = [{"construct_id": "C%d" % i, "group": "G", "role_in_experiment": "test",
+                 "replicates": 3, "predicted_score": i, "normalized_effect": effect}
+                for i, effect in enumerate([1, 0, 3, 2, 4])]
+        analysis = bb.analyze_tracker(rows)
+        self.assertAlmostEqual(analysis["spearman_rho"], 0.8, places=6)
+        self.assertEqual(analysis["n_paired"], 5)
+        self.assertIsNotNone(analysis["spearman_permutation_p"])
+        self.assertGreater(analysis["spearman_permutation_p"], 0.05,
+                           "rho=0.8 on five pairs must not come back as significant")
+        self.assertTrue(analysis["rho_is_unstable"])
+        # Deterministic: the same tracker gives the same p.
+        self.assertEqual(analysis["spearman_permutation_p"],
+                         bb.analyze_tracker(rows)["spearman_permutation_p"])
+
+
 
 if __name__ == "__main__":
     unittest.main()

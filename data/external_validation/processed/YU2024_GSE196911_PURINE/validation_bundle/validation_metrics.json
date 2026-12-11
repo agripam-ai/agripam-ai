@@ -411,5 +411,6 @@
     "seed": 42,
     "resamples": 2000
   },
-  "input_sha256": "2749a0e50c940c07ec315b8be70e1407f720135bbeee717c63fa0f59f3aec921"
+  "input_sha256": "2749a0e50c940c07ec315b8be70e1407f720135bbeee717c63fa0f59f3aec921",
+  "joined_sha256": "2749a0e50c940c07ec315b8be70e1407f720135bbeee717c63fa0f59f3aec921"
 }

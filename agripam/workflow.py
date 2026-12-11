@@ -252,6 +252,34 @@ def _write_tsv(rows: Iterable[dict], path: Path, fields: list[str] | None = None
             writer.writerows(rows)
 
 
+def _term_matches(word: str, text: str) -> bool:
+    """Whether an annotation keyword occurs in text as a term rather than letters.
+
+    Short gene symbols must match complete tokens: recO must not match
+    recombinase. _keyword_hits guarded this; _classify_feature did not, and
+    screened "putative defense-associated protein" as a lipopeptide synthesis
+    gene because "defense" contains the fengycin symbol "fen", "constitutive"
+    as one because it contains "itu", and "binary toxin component" as nitrogen
+    metabolism because it contains "nar". The screen is displayed beside the
+    genes a target would interrupt, so a false hit there is a claim about a
+    gene's agricultural function made on the strength of three letters inside
+    an unrelated word. Both screens now call this.
+    """
+    term = word.lower().strip()
+    if not term:
+        return False
+    if len(term) <= 4 and term.isalnum():
+        # A short token is a gene symbol stem, so it must begin a word, and may
+        # carry the locus suffix that follows one: itu matches ituD and srf
+        # matches srfAA, while neither matches constitutive or transferase.
+        # Requiring the bare token alone would have lost a feature annotated
+        # only as nifH; allowing the token anywhere is what screened "defense"
+        # as a fengycin gene.
+        return re.search(rf"(?<![a-z0-9]){re.escape(term)}([a-z]{{1,2}}[0-9]?|[0-9]{{1,2}})?(?![a-z0-9])",
+                         text) is not None
+    return term in text
+
+
 def _keyword_hits(features: list[dict[str, object]], terms: dict[str, tuple[str, ...]]) -> list[dict]:
     hits = []
     for feature in features:
@@ -259,13 +287,7 @@ def _keyword_hits(features: list[dict[str, object]], terms: dict[str, tuple[str,
         for category, words in terms.items():
             matched = []
             for word in words:
-                term = word.lower().strip()
-                # Short gene symbols must match complete tokens: recO must not match recombinase.
-                if len(term) <= 4 and term.isalnum():
-                    found = re.search(rf"(?<![a-z0-9]){re.escape(term)}(?![a-z0-9])", text)
-                else:
-                    found = term in text
-                if found:
+                if _term_matches(word, text):
                     matched.append(word)
             matched = sorted(set(matched))
             if matched:
@@ -283,12 +305,12 @@ def _interval_hits(features: list[dict[str, object]], terms: tuple[str, ...], ca
 def _classify_feature(feature: dict[str, object]) -> tuple[str, str]:
     """Return conservative growth and agronomic screening labels."""
     text = (str(feature.get("gene", "")) + " " + str(feature.get("product", ""))).lower()
-    growth_matches = [term for term in GROWTH_TERMS if term in text]
+    growth_matches = [term for term in GROWTH_TERMS if _term_matches(term, text)]
     gene = str(feature.get("gene", ""))
     if gene and any(gene.lower().startswith(prefix.lower()) for prefix in GROWTH_GENE_PREFIXES):
         growth_matches.append(gene)
     agronomic = [category for category, terms in FUNCTIONAL_TERMS.items()
-                 if any(term.lower() in text for term in terms)]
+                 if any(_term_matches(term, text) for term in terms)]
     return (", ".join(sorted(set(growth_matches))) or "not flagged",
             ", ".join(sorted(set(agronomic))) or "not flagged")
 

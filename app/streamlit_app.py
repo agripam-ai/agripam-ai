@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import json
@@ -20,11 +21,14 @@ sys.path.insert(0, str(ROOT))
 
 from agripam.core import analyze_ttc_genome, parse_fasta, read_pam_scores, scan_ttc_targets, score_pam  # noqa: E402
 from agripam.ncbi import download_genome_fasta, get_assembly_identity, validate_assembly_accession  # noqa: E402
+from agripam import provenance as provenance_module  # noqa: E402
 from agripam.mobile_references import build_tiered_mobile_reference  # noqa: E402
 from agripam.workflow import assemble_reads, read_gff, run_genome_workflow, tool_inventory, zip_results  # noqa: E402
 from agripam.validation import ValidationConfig, evaluate_ablations, evaluate_predictions, permuted_outcome_control  # noqa: E402
 from agripam.visualization import build_editor_target_explorer, build_introduced_editor_funnel, build_strategy_map, build_target_explorer  # noqa: E402
-from agripam import community_ranking, guide_activity, knowledgebase, syncom  # noqa: E402
+from agripam import bank_sources, community_ranking, guide_activity, knowledgebase, reference_pam_model, survey_tables, syncom, trait_detection  # noqa: E402
+from agripam.workflow import FUNCTIONAL_TERMS  # noqa: E402
+from agripam import protected_functions as protected_functions_module  # noqa: E402
 from agripam.editor_targeting import EDITOR_PRESETS, scan_editor_targets  # noqa: E402
 
 
@@ -79,8 +83,6 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
-st.info("AgriPAM was called RhizoForge-Select for the competition and AgriPAM-AI in the released deliverables and the public repository (github.com/agripam-ai/agripam-ai). All three names refer to this same software; \"AgriPAM\" is the one used in the manuscript and in the Python package.")
-
 with st.sidebar:
     text_size = st.radio("Text size", ["Normal", "Large", "Extra large"], index=1, horizontal=True, key="text_size",
                          help="Makes all text larger or smaller. Tables follow your browser zoom (Ctrl/Cmd and +).")
@@ -115,6 +117,29 @@ model_path = ROOT / "machine_learning" / "model_cross_validation_summary.tsv"
 defence_summary_path = ROOT / "results" / "defense_atlas_species_summary.tsv"
 defence_prev_path = ROOT / "results" / "defense_atlas_system_prevalence.tsv"
 chassis_path = ROOT / "results" / "defense_atlas_chassis_prioritization.tsv"
+
+def render_figure(html: str, height: int, width="stretch") -> None:
+    """Render a self-contained HTML figure in a document of its own.
+
+    st.components.v1.html is past the removal date Streamlit announced for it
+    (2026-06-01), and the replacement the deprecation notice names, st.html,
+    renders inline rather than in a frame. These figures carry bare html, svg
+    and generic class selectors -- .title, .metric, .section, .guide -- so
+    rendered inline their stylesheets would restyle the application around
+    them and each other. st.iframe keeps the isolation; it takes a source
+    rather than a body, so the figure travels as a data URL.
+
+    The package supports streamlit from 1.38, where st.iframe does not exist,
+    so the deprecated call remains the fallback rather than a hard requirement
+    on a newer Streamlit.
+    """
+    if hasattr(st, "iframe"):
+        encoded = base64.b64encode(html.encode("utf-8")).decode("ascii")
+        st.iframe("data:text/html;base64," + encoded, height=height, width=width)
+    else:  # streamlit < 1.6x
+        st.components.v1.html(html, height=height, scrolling=False)
+
+
 agricultural_kb_path = ROOT / "data" / "agricultural_editing_knowledgebase.tsv"
 native_cohort_path = ROOT / "data" / "agricultural_isolate_native_system_cohort.tsv"
 native_validation_path = ROOT / "data" / "native_isolate_validation_status.tsv"
@@ -138,6 +163,12 @@ all_accession_results_path = ROOT / "results" / "public_native_system_survey" / 
 fungal_reference_screen_path = ROOT / "results" / "public_native_system_survey" / "fungal_reference_screen.tsv"
 
 score_rows = read_pam_scores(score_path)
+# The scores cover all 64 triplets; the evidence does not. The counts the window
+# shows beside a score come from the training set the model was fit on.
+pam_training_path = ROOT / "machine_learning" / "type_ic_context_model_dataset.tsv"
+pam_support = (reference_pam_model.observed_support(
+    reference_pam_model.read_training_contexts(pam_training_path))
+    if pam_training_path.exists() else {})
 contexts = pd.read_csv(context_path, sep="\t")
 summary = pd.read_csv(summary_path, sep="\t")
 species = pd.read_csv(species_path, sep="\t")
@@ -236,355 +267,466 @@ with tabs[0]:
         "shows which decisions belong to AgriPAM and which require laboratory confirmation.",
         icon=":material/info:",
     )
-    st.subheader("Interactive CRISPR learning model")
-    st.caption(
-        "Change the assumptions to see why a PAM alone is insufficient. This is an educational simulation; "
-        "it does not design an experimental guide or predict editing efficiency."
-    )
-    nuclease_models = {
-        "SpCas9 (introduced tool)": {"target_rule": "NGG", "action": "DNA double-strand cleavage"},
-        "Cas12a/Cpf1 (introduced tool)": {"target_rule": "TTTV", "action": "Staggered DNA cleavage"},
-        "CRISPRi with dCas9": {"target_rule": "NGG", "action": "DNA binding and transcriptional repression"},
-        "Native strain CRISPR system": {"target_rule": "Must be inferred for the strain", "action": "Depends on detected subtype and activity"},
-    }
-    learning_a, learning_b, learning_c = st.columns(3)
-    with learning_a:
-        learning_nuclease = st.selectbox("Editing system", list(nuclease_models), key="learning_nuclease")
-        learning_goal = st.selectbox(
-            "Intended edit",
-            ["Precise DNA change", "Gene disruption", "Gene repression without changing DNA"],
-            key="learning_goal",
+    # The header promises "from target organism to validated edit", but the
+    # roadmap below used to begin at "define the objective" with the genome
+    # already in hand. Everything the bank is built from -- isolation,
+    # conservation, maintenance, identification, antagonism, compatibility,
+    # beneficial traits -- happened before the software was opened and was
+    # nowhere on screen, so a reader could not see which stages the software
+    # serves and which it only records. This is that pipeline, end to end.
+    with st.expander("The whole pipeline, from isolation to an editable member", expanded=True):
+        st.write(
+            "AgriPAM does not isolate, culture or measure anything. It reads evidence you have already "
+            "produced at the bench, scores and ranks it with fixed rules, and carries each decision into "
+            "the next window. The stages below show where the bench ends and the software begins, and what "
+            "the software refuses to conclude at each stage."
         )
-    with learning_b:
-        learning_pam = st.selectbox(
-            "Target-site evidence",
-            ["Compatible PAM/target rule present", "PAM/target rule unknown", "No compatible PAM/target rule"],
-            key="learning_pam",
+        pipeline_stages = pd.DataFrame([
+            {"Stage": "1. Isolation",
+             "At the bench": "Isolate from the target rhizosphere or tissue; assign a strain code.",
+             "What AgriPAM does with it": "Nothing yet: the code becomes the row identity that every later record is joined on.",
+             "Where": "Bank workbook, Strains sheet",
+             "What it never does": "Invent a strain, or merge two codes it cannot tell apart."},
+            {"Stage": "2. Purification and conservation",
+             "At the bench": "Purify to a single colony; cryopreserve or lyophilise; keep a working and a master stock.",
+             "What AgriPAM does with it": "Not modelled. Viability and stock state stay laboratory records.",
+             "Where": "Outside the software",
+             "What it never does": "Assume a strain in the bank is still viable."},
+            {"Stage": "3. Bank maintenance",
+             "At the bench": "Re-streak, check purity and viability, control passage number.",
+             "What AgriPAM does with it": "Not modelled. The workbook is a snapshot of what was tested, not a culture-collection manager.",
+             "Where": "Outside the software",
+             "What it never does": "Track passage history or detect drift."},
+            {"Stage": "4. Identification",
+             "At the bench": "16S or ITS sequencing, or a genome; assign species plus the isolate code.",
+             "What AgriPAM does with it": "Records it in 'identification', which is displayed and not scored. Identity reaches the ranking only through 'editing_precedent' (published editing in the same species, the same genus, or neither).",
+             "Where": "Strains sheet; chassis ranking",
+             "What it never does": "Guess a species from function scores, or treat an unidentified isolate as absent."},
+            {"Stage": "5. Antagonism against the pathogen",
+             "At the bench": "Dual-culture or inhibition assays against the target pathogen; score the breadth.",
+             "What AgriPAM does with it": "Reads 'biocontrol_breadth' and the other function columns on the same 0-5 scale; 2 or more counts as a delivered function.",
+             "Where": "SynCom candidate bank",
+             "What it never does": "Convert an inhibition score into a predicted field effect."},
+            {"Stage": "6. Compatibility between members",
+             "At the bench": "Pair each bacterium with each beneficial fungus and with the other bacteria; record the outcome.",
+             "What AgriPAM does with it": "Reads +++/++ as compatible, + as touching, -+ as partial inhibition, - as inhibited; bacterial pairs are 'mixes' or 'inhibits'. An untested pair is counted as untested, never as compatible.",
+             "Where": "Fungi_compatibility, Bacteria_compatibility",
+             "What it never does": "Fill an untested pair by similarity to a tested one."},
+            {"Stage": "7. Beneficial characteristics",
+             "At the bench": "Phosphate and potassium solubilisation, growth without nitrogen, glucanase, chitinase, catalase.",
+             "What AgriPAM does with it": "Each column is a function scored 0-5; you may add your own columns and they are scored the same way. A blank cell means not tested.",
+             "Where": "Strains sheet",
+             "What it never does": "Read a blank as a negative result."},
+            {"Stage": "8. Biosafety screen",
+             "At the bench": "Screen against pathogenicity and risk criteria; decide whether a strain may be engineered at all.",
+             "What AgriPAM does with it": "'biosafety_hold = yes', or a pathogen screen score of 30 or more, removes the strain from chassis ranking before any score is computed.",
+             "Where": "Gate ahead of every ranking",
+             "What it never does": "Let a high function score outweigh a biosafety hold."},
+            {"Stage": "9. SynCom design",
+             "At the bench": "Decide which functions the community must deliver against this pathogen and crop.",
+             "What AgriPAM does with it": "Assembles or ranks communities by the objectives they cover and by pairwise compatibility, and reports the functions no member delivers as gaps.",
+             "Where": "SynCom candidate bank",
+             "What it never does": "Claim a community will establish or perform in the field."},
+            {"Stage": "10. Which member to edit",
+             "At the bench": "Nothing yet: this is the decision the software exists to support.",
+             "What AgriPAM does with it": "Ranks the members of the chosen community as editing chassis by fit to the community (0.40), dispensability if the edit fails (0.35) and editability from editing precedent (0.25), then hands the chassis, community, objective, readout and the functions that must not be disrupted to the genome window.",
+             "Where": "SynCom candidate bank, to Genome evaluation",
+             "What it never does": "Rank a strain it was told to hold, or hide which weight decided the order."},
+            {"Stage": "11. Targets in that member",
+             "At the bench": "Sequence or obtain the chassis genome.",
+             "What AgriPAM does with it": "Scans the genome for sites compatible with the chosen route, maps them to annotated genes, screens guides for uniqueness within a stated bound, and reports defence and restriction systems that would act on incoming DNA.",
+             "Where": "Genome evaluation",
+             "What it never does": "Report a compatible site as a working edit, or an unbounded off-target clearance."},
+            {"Stage": "12. Procedure and validation",
+             "At the bench": "Build and screen the construct, deliver it, confirm the genotype, measure the phenotype and the preserved functions.",
+             "What AgriPAM does with it": "Screens parts and constructs, generates a control-oriented results template, and records predictions so measurements can be compared against them.",
+             "Where": "Parts & constructs; the chain below",
+             "What it never does": "Predict editing efficiency, or declare an edit successful without a measurement."},
+        ])
+        st.dataframe(pipeline_stages, hide_index=True, width="stretch")
+        st.caption(
+            "Stages 1 to 8 are laboratory work the software reads rather than performs; stages 9 to 12 are what "
+            "it computes. The one stage with no bench work, stage 10, is the decision this software was built for."
         )
-        learning_guide = st.selectbox(
-            "Guide specificity",
-            ["Unique candidate", "Repeated or off-target-prone candidate", "Not evaluated"],
-            key="learning_guide",
+        with st.expander("How the software works", expanded=False):
+            st.markdown(
+                """
+                **One input, read once.** A single workbook carries the bank: one row per strain with its
+                functions scored 0-5, a compatibility sheet for bacterium-fungus pairs, another for
+                bacterium-bacterium pairs, and an optional list of community members. Nothing is fetched
+                from a database about your strains; what is not in the workbook does not exist to the
+                software.
+
+                **Fixed rules, not a trained model, for every ranking.** Chassis order is a weighted sum
+                of fit to the community, dispensability and editability, with the weights shown on screen
+                and a sensitivity view that says which members would reorder if the weights changed. The
+                one learned component in AgriPAM scores guide activity, is labelled as such, and enters no
+                ranking.
+
+                **Three refusals, enforced in code.** A blank cell is 'not tested' and never a negative
+                result. An untested pair is counted as untested and never as compatible. A tool that is not
+                installed makes its module report 'not analysed' rather than return a partial answer.
+
+                **Decisions move forward, not sideways.** The community window writes the chassis, the
+                community, the objective, the readout and the functions that must not be disrupted; the
+                genome window reads them when it recommends a route; this window writes the project brief.
+                Each window states what it received rather than silently assuming it.
+
+                **Every run is reproducible.** Random procedures use seed 42, outputs carry SHA-256
+                checksums, and a run manifest records the versions, the inputs and the software name.
+                """
+            )
+        st.divider()
+
+    with st.expander("Interactive CRISPR learning model", expanded=False):
+        st.caption(
+            "Change the assumptions to see why a PAM alone is insufficient. This is an educational simulation; "
+            "it does not design an experimental guide or predict editing efficiency."
         )
-    with learning_c:
-        learning_delivery = st.toggle("Compatible delivery demonstrated", key="learning_delivery")
-        learning_repair = st.toggle(
-            "Compatible repair strategy available",
-            key="learning_repair",
-            help="A repair template or repair route is generally needed for a defined sequence change; CRISPRi acts without changing DNA.",
-        )
+        nuclease_models = {
+            "SpCas9 (introduced tool)": {"target_rule": "NGG", "action": "DNA double-strand cleavage"},
+            "Cas12a/Cpf1 (introduced tool)": {"target_rule": "TTTV", "action": "Staggered DNA cleavage"},
+            "CRISPRi with dCas9": {"target_rule": "NGG", "action": "DNA binding and transcriptional repression"},
+            "Native strain CRISPR system": {"target_rule": "Must be inferred for the strain", "action": "Depends on detected subtype and activity"},
+        }
+        learning_a, learning_b, learning_c = st.columns(3)
+        with learning_a:
+            learning_nuclease = st.selectbox("Editing system", list(nuclease_models), key="learning_nuclease")
+            learning_goal = st.selectbox(
+                "Intended edit",
+                ["Precise DNA change", "Gene disruption", "Gene repression without changing DNA"],
+                key="learning_goal",
+            )
+        with learning_b:
+            learning_pam = st.selectbox(
+                "Target-site evidence",
+                ["Compatible PAM/target rule present", "PAM/target rule unknown", "No compatible PAM/target rule"],
+                key="learning_pam",
+            )
+            learning_guide = st.selectbox(
+                "Guide specificity",
+                ["Unique candidate", "Repeated or off-target-prone candidate", "Not evaluated"],
+                key="learning_guide",
+            )
+        with learning_c:
+            learning_delivery = st.toggle("Compatible delivery demonstrated", key="learning_delivery")
+            learning_repair = st.toggle(
+                "Compatible repair strategy available",
+                key="learning_repair",
+                help="A repair template or repair route is generally needed for a defined sequence change; CRISPRi acts without changing DNA.",
+            )
 
-    selected_nuclease = nuclease_models[learning_nuclease]
-    pam_supported = learning_pam == "Compatible PAM/target rule present"
-    pam_unknown = learning_pam == "PAM/target rule unknown"
-    guide_supported = learning_guide == "Unique candidate"
-    # The editing system and the intended edit have to agree, and this panel
-    # used to let them contradict each other: picking SpCas9 with "repression
-    # without changing DNA", or dCas9 with "precise DNA change", both reported
-    # the action stage as ready. That taught the misconception the panel exists
-    # to prevent, so an incompatible pair is now a blocked stage with a reason.
-    cleaving_nuclease = learning_nuclease in (
-        "SpCas9 (introduced tool)", "Cas12a/Cpf1 (introduced tool)")
-    dead_nuclease = learning_nuclease == "CRISPRi with dCas9"
-    wants_repression = learning_goal == "Gene repression without changing DNA"
-    wants_dna_change = learning_goal in ("Precise DNA change", "Gene disruption")
-    if dead_nuclease and wants_dna_change:
-        system_goal_conflict = (
-            "dCas9 is catalytically dead: it binds without cutting, so it cannot make a "
-            "precise DNA change or disrupt a gene at the sequence level. Choose an active "
-            "nuclease, or change the intended edit to repression.")
-    elif cleaving_nuclease and wants_repression:
-        system_goal_conflict = (
-            "%s cleaves DNA. Repression without changing DNA needs a catalytically dead "
-            "effector such as dCas9, or a different strategy." % learning_nuclease.split(" (")[0])
-    else:
-        system_goal_conflict = ""
-    repression_route = (dead_nuclease or wants_repression) and not system_goal_conflict
-    repair_supported = (learning_repair or repression_route) and not system_goal_conflict
-    stage_states = [
-        ("1", "Target rule", "Ready" if pam_supported else "Unknown" if pam_unknown else "Blocked"),
-        ("2", "Guide", "Ready" if guide_supported else "Unknown" if learning_guide == "Not evaluated" else "Blocked"),
-        ("3", "Delivery", "Ready" if learning_delivery else "Unverified"),
-        ("4", "Repair/action",
-         "Blocked" if system_goal_conflict else "Ready" if repair_supported else "Missing"),
-        ("5", "Validation", "Required"),
-    ]
-    stage_columns = st.columns(5)
-    state_icons = {"Ready": "✅", "Required": "🧪", "Unknown": "❓", "Unverified": "⚠️", "Blocked": "⛔", "Missing": "⛔"}
-    for stage_column, (number, label, state) in zip(stage_columns, stage_states):
-        stage_column.markdown(f"**{number}. {label}**")
-        stage_column.markdown(f"{state_icons[state]} {state}")
-    if system_goal_conflict:
-        # Say why it is blocked. A blocked stage with no reason teaches nothing.
-        st.warning(system_goal_conflict, icon=":material/block:")
-
-    pam_color = "#1B8A5A" if pam_supported else "#D08A00" if pam_unknown else "#C83E4D"
-    guide_color = "#1B8A5A" if guide_supported else "#D08A00" if learning_guide == "Not evaluated" else "#C83E4D"
-    delivery_color = "#1B8A5A" if learning_delivery else "#D08A00"
-    repair_color = "#1B8A5A" if repair_supported else "#C83E4D"
-    nuclease_short = "dCas9" if "dCas9" in learning_nuclease else "Cas12a" if "Cas12a" in learning_nuclease else "Native Cas" if "Native" in learning_nuclease else "Cas9"
-    display_target_rule = "PAM?" if learning_nuclease == "Native strain CRISPR system" else selected_nuclease["target_rule"]
-    molecular_result = "REPRESS" if repression_route else "EDIT" if repair_supported else "UNRESOLVED"
-    cut_symbol = "⊣" if repression_route else "✂"
-    action_caption = "DNA binding blocks transcription" if repression_route else "nuclease cleavage at the target"
-    outcome_caption = "reduced transcription" if repression_route else "designed sequence change" if repair_supported else "repair outcome unknown"
-    repair_template_title = "NO DNA DONOR · CRISPRi REGULATION" if repression_route else "DONOR TEMPLATE / REPAIR"
-    repair_template_detail = "expression changes without sequence replacement" if repression_route else "left homology arm  →  intended change  ←  right homology arm"
-    st.components.v1.html(
-        f"""
-        <style>
-          html, body {{ width:100%; height:100%; margin:0; padding:0; overflow:hidden; background:#F7F9FC; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }}
-          .figure-frame {{ width:100%; height:100vh; padding:12px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; overflow:hidden; }}
-          svg {{ display:block; width:100%; height:100%; max-width:1200px; max-height:470px; }}
-          .label {{ fill:#26334A; font-size:16px; font-weight:600; }}
-          .small {{ fill:#53627A; font-size:13px; }}
-          .step {{ fill:#135EA8; font-size:14px; font-weight:700; letter-spacing:.5px; }}
-        </style>
-        <div class="figure-frame">
-          <svg viewBox="0 0 1200 470" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="crispr-title crispr-desc">
-            <title id="crispr-title">Dynamic CRISPR editing mechanism</title>
-            <desc id="crispr-desc">Classical CRISPR diagram showing delivery of a Cas guide complex, guide pairing to double-stranded DNA beside a PAM, nuclease cleavage or repression, and validation of the outcome.</desc>
-            <defs>
-              <marker id="rf-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto">
-                <path d="M0,0 L10,5 L0,10 Z" fill="#65738A"></path>
-              </marker>
-              <filter id="soft-shadow" x="-20%" y="-20%" width="140%" height="140%">
-                <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#26334A" flood-opacity="0.16"/>
-              </filter>
-            </defs>
-            <text x="600" y="30" text-anchor="middle" font-size="22" font-weight="700" fill="#26334A">How CRISPR reaches and acts on a bacterial DNA target</text>
-
-            <text x="105" y="70" text-anchor="middle" class="step">1 · DELIVERY</text>
-            <rect x="30" y="88" width="150" height="74" rx="37" fill="#EAF3FF" stroke="{delivery_color}" stroke-width="4" filter="url(#soft-shadow)"></rect>
-            <circle cx="77" cy="125" r="25" fill="#DCD3F2" stroke="#7257A8" stroke-width="3"></circle>
-            <path d="M111 139 C120 107,136 107,145 139 C151 158,162 150,166 132" fill="none" stroke="{guide_color}" stroke-width="5" stroke-linecap="round"></path>
-            <text x="77" y="130" text-anchor="middle" font-size="12" font-weight="700" fill="#47366B">{nuclease_short}</text>
-            <text x="105" y="184" text-anchor="middle" font-size="13" font-weight="600" fill="{delivery_color}">{'delivery supported' if learning_delivery else 'delivery unverified'}</text>
-            <line x1="190" y1="125" x2="255" y2="125" stroke="#65738A" stroke-width="3" marker-end="url(#rf-arrow)"></line>
-
-            <text x="555" y="70" text-anchor="middle" class="step">2 · TARGET RECOGNITION AND ACTION</text>
-            <text x="265" y="221" class="small">5′</text>
-            <text x="265" y="286" class="small">3′</text>
-            <text x="840" y="221" class="small">3′</text>
-            <text x="840" y="286" class="small">5′</text>
-            <line x1="290" y1="215" x2="825" y2="215" stroke="#315C9B" stroke-width="8" stroke-linecap="round"></line>
-            <line x1="290" y1="280" x2="825" y2="280" stroke="#78A6DB" stroke-width="8" stroke-linecap="round"></line>
-            <g stroke="#AFC4DF" stroke-width="2">
-              <line x1="310" y1="222" x2="310" y2="273"></line><line x1="335" y1="222" x2="335" y2="273"></line>
-              <line x1="360" y1="222" x2="360" y2="273"></line><line x1="385" y1="222" x2="385" y2="273"></line>
-              <line x1="410" y1="222" x2="410" y2="273"></line><line x1="435" y1="222" x2="435" y2="273"></line>
-              <line x1="460" y1="222" x2="460" y2="273"></line><line x1="485" y1="222" x2="485" y2="273"></line>
-              <line x1="510" y1="222" x2="510" y2="273"></line><line x1="535" y1="222" x2="535" y2="273"></line>
-              <line x1="560" y1="222" x2="560" y2="273"></line><line x1="585" y1="222" x2="585" y2="273"></line>
-              <line x1="610" y1="222" x2="610" y2="273"></line><line x1="635" y1="222" x2="635" y2="273"></line>
-            </g>
-            <rect x="350" y="207" width="292" height="81" rx="8" fill="#DDF3E9" fill-opacity="0.72" stroke="{guide_color}" stroke-width="3"></rect>
-            <text x="496" y="310" text-anchor="middle" font-size="14" font-weight="600" fill="{guide_color}">protospacer · {learning_guide.lower()}</text>
-            <rect x="650" y="207" width="96" height="81" rx="8" fill="#FFF1C7" stroke="{pam_color}" stroke-width="4"></rect>
-            <text x="698" y="239" text-anchor="middle" class="label">PAM</text>
-            <text x="698" y="266" text-anchor="middle" font-size="17" font-weight="700" fill="{pam_color}">{display_target_rule}</text>
-
-            <path d="M353 198 L353 169 C353 142,327 142,327 169 C327 190,304 190,304 166 C304 132,278 134,278 161" fill="none" stroke="{guide_color}" stroke-width="6" stroke-linecap="round"></path>
-            <line x1="365" y1="197" x2="635" y2="197" stroke="{guide_color}" stroke-width="6" stroke-linecap="round"></line>
-            <text x="458" y="143" text-anchor="middle" font-size="14" font-weight="700" fill="{guide_color}">guide RNA</text>
-
-            <path d="M390 105 C450 72,574 78,626 120 C670 157,668 210,630 235 C585 264,474 256,411 224 C357 196,342 132,390 105 Z" fill="#DCD3F2" fill-opacity="0.82" stroke="#7257A8" stroke-width="5" filter="url(#soft-shadow)"></path>
-            <text x="510" y="132" text-anchor="middle" font-size="23" font-weight="700" fill="#47366B">{nuclease_short}</text>
-            <text x="510" y="155" text-anchor="middle" font-size="13" fill="#47366B">guide-directed recognition</text>
-            <line x1="635" y1="190" x2="635" y2="296" stroke="#C83E4D" stroke-width="3" stroke-dasharray="7 5"></line>
-            <text x="632" y="185" text-anchor="middle" font-size="31" fill="#C83E4D">{cut_symbol}</text>
-            <text x="755" y="330" text-anchor="middle" class="small">{action_caption}</text>
-
-            <line x1="635" y1="299" x2="635" y2="334" stroke="#65738A" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#rf-arrow)"></line>
-            <rect x="300" y="338" width="600" height="38" rx="9" fill="#FFF8E6" stroke="{repair_color}" stroke-width="2"></rect>
-            <text x="600" y="354" text-anchor="middle" font-size="12" font-weight="700" fill="#7A5200">{repair_template_title}</text>
-            <text x="600" y="370" text-anchor="middle" font-size="11" fill="#53627A">{repair_template_detail}</text>
-
-            <line x1="855" y1="248" x2="920" y2="248" stroke="#65738A" stroke-width="3" marker-end="url(#rf-arrow)"></line>
-            <text x="1035" y="70" text-anchor="middle" class="step">3 · OUTCOME</text>
-            <rect x="930" y="90" width="240" height="250" rx="18" fill="#FFFFFF" stroke="{repair_color}" stroke-width="4" filter="url(#soft-shadow)"></rect>
-            <text x="1050" y="126" text-anchor="middle" font-size="20" font-weight="700" fill="{repair_color}">{molecular_result}</text>
-            <text x="1050" y="152" text-anchor="middle" class="small">{outcome_caption}</text>
-            <line x1="970" y1="205" x2="1130" y2="205" stroke="#315C9B" stroke-width="7" stroke-linecap="round"></line>
-            <line x1="970" y1="245" x2="1130" y2="245" stroke="#78A6DB" stroke-width="7" stroke-linecap="round"></line>
-            <rect x="1032" y="194" width="40" height="62" rx="5" fill="{repair_color}" fill-opacity="0.25" stroke="{repair_color}" stroke-width="2"></rect>
-            <text x="1050" y="290" text-anchor="middle" class="label">must be measured</text>
-            <text x="1050" y="315" text-anchor="middle" class="small">not predicted as success</text>
-
-            <line x1="600" y1="378" x2="600" y2="380" stroke="#65738A" stroke-width="3" marker-end="url(#rf-arrow)"></line>
-            <rect x="345" y="386" width="510" height="58" rx="12" fill="#EAF3FF" stroke="#315C9B" stroke-width="2"></rect>
-            <text x="600" y="412" text-anchor="middle" class="label">CONFIRMATION AND VALIDATION</text>
-            <text x="600" y="434" text-anchor="middle" class="small">sequence → phenotype → preserved function → non-target safety</text>
-          </svg>
-        </div>
-        """,
-        width="stretch",
-        # Keep the title and validation strip visible on narrow layouts.
-        height=620,
-    )
-
-    if pam_supported and guide_supported and learning_delivery and repair_supported:
-        st.success(
-            "The simulated design chain is complete enough to proceed to controlled experimental validation. "
-            "This does not predict that editing will succeed."
-        )
-    elif learning_pam == "No compatible PAM/target rule":
-        st.error(
-            "This nuclease cannot use the simulated target. Choose another target, another nuclease or a non-PAM-dependent route."
-        )
-    else:
-        missing_learning = [label for _, label, state in stage_states[:-1] if state != "Ready"]
-        st.warning("Evidence still needed for: " + ", ".join(missing_learning) + ".")
-
-    with st.expander("Explain the current simulation", expanded=False):
-        st.markdown(f"**Selected system:** {learning_nuclease}")
-        st.markdown(f"**Target requirement:** {selected_nuclease['target_rule']}")
-        st.markdown(f"**Molecular action:** {selected_nuclease['action']}")
-        st.markdown(
-            "**How to interpret it:** the guide supplies sequence specificity; the PAM or target rule permits recognition; "
-            "the nuclease binds, cuts or represses; delivery determines whether the machinery reaches the cell; repair "
-            "determines the resulting DNA change; and physical measurements establish whether the intended result occurred."
-        )
-        st.info(
-            "For an introduced SpCas9 or Cas12a tool, the displayed PAM is a property of that tool. For a native "
-            "CRISPR system, its strain-specific targeting rule must be inferred and experimentally validated."
-        )
-
-    with st.expander("How to read PAM notation (IUPAC legend)", expanded=False):
-        st.markdown(
-            """
-            **Common IUPAC nucleotide symbols**
-
-            - **N** = A, C, G or T
-            - **R** = A or G
-            - **V** = A, C or G
-
-            For a model that evaluates every exact three-base sequence, there are **4³ = 64 possible triplets**.
-
-            These 64 triplets are not universally valid PAMs. Each nuclease recognizes only a subset. For example,
-            **NGG** represents AGG, CGG, GGG and TGG, whereas **TTTV** represents TTTA, TTTC and TTTG.
-            """
-        )
-        st.info(
-            f"The figure currently shows **{display_target_rule}** because **{learning_nuclease}** is selected. "
-            "For an introduced editing tool, the PAM belongs to that nuclease. It is not automatically the PAM of "
-            "the bacterium's native CRISPR system."
-        )
-
-    st.divider()
-    st.subheader("Editing route selector")
-    st.write(
-        "AgriPAM evaluates several routes separately. The preferred route must be able to create the intended "
-        "effect while preserving essential agricultural, developmental and community-complementarity functions. "
-        "A PAM elsewhere in the genome is irrelevant unless editing at that site can produce the intended effect."
-    )
-    st.dataframe(pd.DataFrame([
-        {"Route": "Native Type I-C candidate", "PAM or target rule": "Usually a 5\u2032 PAM; TTC is the current P. polymyxa hypothesis", "Action": "Cascade recognition followed by Cas3 interference", "When it can be preferred": "The isolate has an intact, active and deliverable strain-specific locus"},
-        {"Route": "SpCas9", "PAM or target rule": "NGG adjacent to the intended DNA target", "Action": "DNA cleavage", "When it can be preferred": "A unique target and compatible repair route are available"},
-        {"Route": "dCas9 / CRISPRi", "PAM or target rule": "NGG in a useful promoter or transcriptional region", "Action": "Repression without DNA cleavage", "When it can be preferred": "Reversible regulation is safer or more appropriate than a permanent edit"},
-        {"Route": "Cas12a / Cpf1", "PAM or target rule": "Typically TTTV; variant-specific", "Action": "Staggered DNA cleavage", "When it can be preferred": "A suitable target and supported delivery route are available"},
-        {"Route": "Alternative or insertion route", "PAM or target rule": "Variant-specific PAM, regulatory site or validated neutral locus", "Action": "Alternative targeting, regulation or function insertion", "When it can be preferred": "The intended locus lacks a useful PAM or the objective is to add a missing benefit"},
-    ]), hide_index=True, width="stretch")
-    st.caption(
-        "Ranking order: preserve required functions; match the biological objective; require a correctly positioned "
-        "target; evaluate guide uniqueness and off-target risk; then assess delivery, defence, repair and controls. "
-        "PAM compatibility indicates computational targetability, not successful editing."
-    )
-    st.divider()
-
-    st.subheader("Plan your target-organism project")
-    objective_col, readout_col = st.columns(2)
-    with objective_col:
-        editing_objective = st.selectbox(
-            "Intended modification",
-            ["Not yet defined", "Gene deletion", "Gene insertion", "Sequence replacement", "Point mutation", "CRISPR interference (repression)", "Gene activation"],
-            key="editing_objective",
-            help="Define the biological change before guide or construct design.",
-        )
-    with readout_col:
-        phenotype_readout_choice = st.selectbox(
-            "Primary measurable readout",
-            [
-                "Not yet selected",
-                "Fluorescence reporter",
-                "Antifungal inhibition",
-                "Antibacterial inhibition",
-                "Phosphate solubilization",
-                "Nitrogen transformation",
-                "Siderophore production",
-                "Lipopeptide or metabolite production",
-                "Hydrolytic-enzyme activity",
-                "Root colonization",
-                "Growth or fitness",
-                "Transformation or editing efficiency",
-                "Other — specify",
-            ],
-            key="phenotype_readout_choice",
-            help="Select the main quantitative measurement that would indicate whether the design worked.",
-        )
-        if phenotype_readout_choice == "Other — specify":
-            phenotype_readout = st.text_input(
-                "Describe the other measurable readout",
-                key="phenotype_readout_other",
-                placeholder="Enter a measurable phenotype and, if possible, its unit",
-            ).strip()
-        elif phenotype_readout_choice == "Not yet selected":
-            phenotype_readout = ""
+        selected_nuclease = nuclease_models[learning_nuclease]
+        pam_supported = learning_pam == "Compatible PAM/target rule present"
+        pam_unknown = learning_pam == "PAM/target rule unknown"
+        guide_supported = learning_guide == "Unique candidate"
+        # The editing system and the intended edit have to agree, and this panel
+        # used to let them contradict each other: picking SpCas9 with "repression
+        # without changing DNA", or dCas9 with "precise DNA change", both reported
+        # the action stage as ready. That taught the misconception the panel exists
+        # to prevent, so an incompatible pair is now a blocked stage with a reason.
+        cleaving_nuclease = learning_nuclease in (
+            "SpCas9 (introduced tool)", "Cas12a/Cpf1 (introduced tool)")
+        dead_nuclease = learning_nuclease == "CRISPRi with dCas9"
+        wants_repression = learning_goal == "Gene repression without changing DNA"
+        wants_dna_change = learning_goal in ("Precise DNA change", "Gene disruption")
+        if dead_nuclease and wants_dna_change:
+            system_goal_conflict = (
+                "dCas9 is catalytically dead: it binds without cutting, so it cannot make a "
+                "precise DNA change or disrupt a gene at the sequence level. Choose an active "
+                "nuclease, or change the intended edit to repression.")
+        elif cleaving_nuclease and wants_repression:
+            system_goal_conflict = (
+                "%s cleaves DNA. Repression without changing DNA needs a catalytically dead "
+                "effector such as dCas9, or a different strategy." % learning_nuclease.split(" (")[0])
         else:
-            phenotype_readout = phenotype_readout_choice
-    genome_ready = bool(st.session_state.get("full_workflow"))
-    objective_ready = editing_objective != "Not yet defined" and bool(phenotype_readout.strip())
-    # The objective and the readout used to stop here: nothing downstream read
-    # them, so stating them changed nothing the software did. They are now the
-    # project brief, which window 3 reads when it recommends an editing route.
-    # This window owns the brief; the SynCom hand-off writes design_handoff
-    # instead, so neither overwrites the other on a rerun.
-    st.session_state["project_brief"] = {"modification": editing_objective,
-                                         "readout": phenotype_readout}
-    bank_ranked = bool(st.session_state.get("syncom_result"))
-    design_ready = bool(st.session_state.get("design_handoff"))
-    roadmap_steps = [
-        ("1. Define the objective", "Specify deletion, insertion, replacement, repression or activation and its quantitative phenotype.", "Records the objective and connects it to candidate ranking.", "Specified" if objective_ready else "User input required"),
-        ("2. Verify the strain and genome", "Confirm strain identity, assembly quality, annotation and the exact target sequence.", "Processes FASTA, reads or an NCBI assembly into an auditable genome package.", "Genome analysed" if genome_ready else "Run Genome evaluation"),
-        ("3. Choose a compatible editing system", "Assess a native or introduced nuclease, recombinase, integrase or alternative editing route.", "Screens system components and compares literature-supported alternatives.", "Evaluate after genome analysis"),
-        ("4. Identify a compatible target", "Establish the PAM or targeting rule, guide uniqueness, position and gene consequence.", "Ranks supported sites and maps them to annotated genes.", "Evaluate after PAM evidence"),
-        ("5. Define the repair strategy", "Choose an appropriate repair template or a regulatory strategy such as CRISPRi.", "Reports repair-machinery indicators, compatibility and limitations.", "Experimental design required"),
-        ("6. Establish delivery", "Select a strain-compatible delivery, expression and selection architecture.", "Flags restriction, defence and plasmid-compatibility barriers.", "Strain-specific SOP required"),
-        ("7. Evaluate defence barriers", "Assess restriction–modification and other systems acting against incoming DNA.", "Runs available defence and restriction-system analyses.", "Evaluate after genome analysis"),
-        ("8. Define experimental controls", "Include parental, no-guide/delivery-only, positive and lower-ranked comparator controls.", "Generates a control-oriented results template.", "Approve before experiment"),
-        ("9. Confirm the genotype", "Verify the target locus, edit junctions, sequence and construct loss or persistence.", "Links confirmation records to the selected candidate.", "Wet-lab confirmation required"),
-        ("10. Validate function and safety", "Measure fitness, intended phenotype, preservation of beneficial functions and non-target effects.", "Links measurements to predictions for evidence updating.", "Wet-lab validation required"),
-    ]
-    for title, requirement, contribution, status in roadmap_steps:
-        with st.expander(f"{title} — {status}", expanded=title.startswith("1.")):
-            st.markdown(f"**What is required:** {requirement}")
-            st.markdown(f"**AgriPAM contribution:** {contribution}")
-            st.markdown(f"**Current status:** {status}")
-    # Three foundations, not two: the community comes before the chassis in
-    # this software, so a bank that has not been ranked is a missing
-    # foundation and not merely a later step.
-    completed_foundations = int(bank_ranked) + int(objective_ready or design_ready) + int(genome_ready)
-    st.progress(
-        completed_foundations / 3,
-        text=f"Bank-to-edit foundations completed: {completed_foundations}/3 "
-             "(bank ranking, design decision, exact genome)",
-    )
-    if design_ready:
-        handoff_now = st.session_state["design_handoff"]
-        st.info(
-            "Active bank-derived design: chassis **%s**, objective **%s**, from %s."
-            % (handoff_now.get("chassis", "not selected"),
-               handoff_now.get("objective", "not defined"),
-               handoff_now.get("source", "the SynCom window"))
+            system_goal_conflict = ""
+        repression_route = (dead_nuclease or wants_repression) and not system_goal_conflict
+        repair_supported = (learning_repair or repression_route) and not system_goal_conflict
+        stage_states = [
+            ("1", "Target rule", "Ready" if pam_supported else "Unknown" if pam_unknown else "Blocked"),
+            ("2", "Guide", "Ready" if guide_supported else "Unknown" if learning_guide == "Not evaluated" else "Blocked"),
+            ("3", "Delivery", "Ready" if learning_delivery else "Unverified"),
+            ("4", "Repair/action",
+             "Blocked" if system_goal_conflict else "Ready" if repair_supported else "Missing"),
+            ("5", "Validation", "Required"),
+        ]
+        stage_columns = st.columns(5)
+        state_icons = {"Ready": "✅", "Required": "🧪", "Unknown": "❓", "Unverified": "⚠️", "Blocked": "⛔", "Missing": "⛔"}
+        for stage_column, (number, label, state) in zip(stage_columns, stage_states):
+            stage_column.markdown(f"**{number}. {label}**")
+            stage_column.markdown(f"{state_icons[state]} {state}")
+        if system_goal_conflict:
+            # Say why it is blocked. A blocked stage with no reason teaches nothing.
+            st.warning(system_goal_conflict, icon=":material/block:")
+
+        pam_color = "#1B8A5A" if pam_supported else "#D08A00" if pam_unknown else "#C83E4D"
+        guide_color = "#1B8A5A" if guide_supported else "#D08A00" if learning_guide == "Not evaluated" else "#C83E4D"
+        delivery_color = "#1B8A5A" if learning_delivery else "#D08A00"
+        repair_color = "#1B8A5A" if repair_supported else "#C83E4D"
+        nuclease_short = "dCas9" if "dCas9" in learning_nuclease else "Cas12a" if "Cas12a" in learning_nuclease else "Native Cas" if "Native" in learning_nuclease else "Cas9"
+        display_target_rule = "PAM?" if learning_nuclease == "Native strain CRISPR system" else selected_nuclease["target_rule"]
+        molecular_result = "REPRESS" if repression_route else "EDIT" if repair_supported else "UNRESOLVED"
+        cut_symbol = "⊣" if repression_route else "✂"
+        action_caption = "DNA binding blocks transcription" if repression_route else "nuclease cleavage at the target"
+        outcome_caption = "reduced transcription" if repression_route else "designed sequence change" if repair_supported else "repair outcome unknown"
+        repair_template_title = "NO DNA DONOR · CRISPRi REGULATION" if repression_route else "DONOR TEMPLATE / REPAIR"
+        repair_template_detail = "expression changes without sequence replacement" if repression_route else "left homology arm  →  intended change  ←  right homology arm"
+        render_figure(
+            f"""
+            <style>
+              html, body {{ width:100%; height:100%; margin:0; padding:0; overflow:hidden; background:#F7F9FC; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }}
+              .figure-frame {{ width:100%; height:100vh; padding:12px; box-sizing:border-box; display:flex; align-items:center; justify-content:center; overflow:hidden; }}
+              svg {{ display:block; width:100%; height:100%; max-width:1200px; max-height:470px; }}
+              .label {{ fill:#26334A; font-size:16px; font-weight:600; }}
+              .small {{ fill:#53627A; font-size:13px; }}
+              .step {{ fill:#135EA8; font-size:14px; font-weight:700; letter-spacing:.5px; }}
+            </style>
+            <div class="figure-frame">
+              <svg viewBox="0 0 1200 470" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="crispr-title crispr-desc">
+                <title id="crispr-title">Dynamic CRISPR editing mechanism</title>
+                <desc id="crispr-desc">Classical CRISPR diagram showing delivery of a Cas guide complex, guide pairing to double-stranded DNA beside a PAM, nuclease cleavage or repression, and validation of the outcome.</desc>
+                <defs>
+                  <marker id="rf-arrow" markerWidth="10" markerHeight="10" refX="9" refY="5" orient="auto">
+                    <path d="M0,0 L10,5 L0,10 Z" fill="#65738A"></path>
+                  </marker>
+                  <filter id="soft-shadow" x="-20%" y="-20%" width="140%" height="140%">
+                    <feDropShadow dx="0" dy="3" stdDeviation="4" flood-color="#26334A" flood-opacity="0.16"/>
+                  </filter>
+                </defs>
+                <text x="600" y="30" text-anchor="middle" font-size="22" font-weight="700" fill="#26334A">How CRISPR reaches and acts on a bacterial DNA target</text>
+
+                <text x="105" y="70" text-anchor="middle" class="step">1 · DELIVERY</text>
+                <rect x="30" y="88" width="150" height="74" rx="37" fill="#EAF3FF" stroke="{delivery_color}" stroke-width="4" filter="url(#soft-shadow)"></rect>
+                <circle cx="77" cy="125" r="25" fill="#DCD3F2" stroke="#7257A8" stroke-width="3"></circle>
+                <path d="M111 139 C120 107,136 107,145 139 C151 158,162 150,166 132" fill="none" stroke="{guide_color}" stroke-width="5" stroke-linecap="round"></path>
+                <text x="77" y="130" text-anchor="middle" font-size="12" font-weight="700" fill="#47366B">{nuclease_short}</text>
+                <text x="105" y="184" text-anchor="middle" font-size="13" font-weight="600" fill="{delivery_color}">{'delivery supported' if learning_delivery else 'delivery unverified'}</text>
+                <line x1="190" y1="125" x2="255" y2="125" stroke="#65738A" stroke-width="3" marker-end="url(#rf-arrow)"></line>
+
+                <text x="555" y="70" text-anchor="middle" class="step">2 · TARGET RECOGNITION AND ACTION</text>
+                <text x="265" y="221" class="small">5′</text>
+                <text x="265" y="286" class="small">3′</text>
+                <text x="840" y="221" class="small">3′</text>
+                <text x="840" y="286" class="small">5′</text>
+                <line x1="290" y1="215" x2="825" y2="215" stroke="#315C9B" stroke-width="8" stroke-linecap="round"></line>
+                <line x1="290" y1="280" x2="825" y2="280" stroke="#78A6DB" stroke-width="8" stroke-linecap="round"></line>
+                <g stroke="#AFC4DF" stroke-width="2">
+                  <line x1="310" y1="222" x2="310" y2="273"></line><line x1="335" y1="222" x2="335" y2="273"></line>
+                  <line x1="360" y1="222" x2="360" y2="273"></line><line x1="385" y1="222" x2="385" y2="273"></line>
+                  <line x1="410" y1="222" x2="410" y2="273"></line><line x1="435" y1="222" x2="435" y2="273"></line>
+                  <line x1="460" y1="222" x2="460" y2="273"></line><line x1="485" y1="222" x2="485" y2="273"></line>
+                  <line x1="510" y1="222" x2="510" y2="273"></line><line x1="535" y1="222" x2="535" y2="273"></line>
+                  <line x1="560" y1="222" x2="560" y2="273"></line><line x1="585" y1="222" x2="585" y2="273"></line>
+                  <line x1="610" y1="222" x2="610" y2="273"></line><line x1="635" y1="222" x2="635" y2="273"></line>
+                </g>
+                <rect x="350" y="207" width="292" height="81" rx="8" fill="#DDF3E9" fill-opacity="0.72" stroke="{guide_color}" stroke-width="3"></rect>
+                <text x="496" y="310" text-anchor="middle" font-size="14" font-weight="600" fill="{guide_color}">protospacer · {learning_guide.lower()}</text>
+                <rect x="650" y="207" width="96" height="81" rx="8" fill="#FFF1C7" stroke="{pam_color}" stroke-width="4"></rect>
+                <text x="698" y="239" text-anchor="middle" class="label">PAM</text>
+                <text x="698" y="266" text-anchor="middle" font-size="17" font-weight="700" fill="{pam_color}">{display_target_rule}</text>
+
+                <path d="M353 198 L353 169 C353 142,327 142,327 169 C327 190,304 190,304 166 C304 132,278 134,278 161" fill="none" stroke="{guide_color}" stroke-width="6" stroke-linecap="round"></path>
+                <line x1="365" y1="197" x2="635" y2="197" stroke="{guide_color}" stroke-width="6" stroke-linecap="round"></line>
+                <text x="458" y="143" text-anchor="middle" font-size="14" font-weight="700" fill="{guide_color}">guide RNA</text>
+
+                <path d="M390 105 C450 72,574 78,626 120 C670 157,668 210,630 235 C585 264,474 256,411 224 C357 196,342 132,390 105 Z" fill="#DCD3F2" fill-opacity="0.82" stroke="#7257A8" stroke-width="5" filter="url(#soft-shadow)"></path>
+                <text x="510" y="132" text-anchor="middle" font-size="23" font-weight="700" fill="#47366B">{nuclease_short}</text>
+                <text x="510" y="155" text-anchor="middle" font-size="13" fill="#47366B">guide-directed recognition</text>
+                <line x1="635" y1="190" x2="635" y2="296" stroke="#C83E4D" stroke-width="3" stroke-dasharray="7 5"></line>
+                <text x="632" y="185" text-anchor="middle" font-size="31" fill="#C83E4D">{cut_symbol}</text>
+                <text x="755" y="330" text-anchor="middle" class="small">{action_caption}</text>
+
+                <line x1="635" y1="299" x2="635" y2="334" stroke="#65738A" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#rf-arrow)"></line>
+                <rect x="300" y="338" width="600" height="38" rx="9" fill="#FFF8E6" stroke="{repair_color}" stroke-width="2"></rect>
+                <text x="600" y="354" text-anchor="middle" font-size="12" font-weight="700" fill="#7A5200">{repair_template_title}</text>
+                <text x="600" y="370" text-anchor="middle" font-size="11" fill="#53627A">{repair_template_detail}</text>
+
+                <line x1="855" y1="248" x2="920" y2="248" stroke="#65738A" stroke-width="3" marker-end="url(#rf-arrow)"></line>
+                <text x="1035" y="70" text-anchor="middle" class="step">3 · OUTCOME</text>
+                <rect x="930" y="90" width="240" height="250" rx="18" fill="#FFFFFF" stroke="{repair_color}" stroke-width="4" filter="url(#soft-shadow)"></rect>
+                <text x="1050" y="126" text-anchor="middle" font-size="20" font-weight="700" fill="{repair_color}">{molecular_result}</text>
+                <text x="1050" y="152" text-anchor="middle" class="small">{outcome_caption}</text>
+                <line x1="970" y1="205" x2="1130" y2="205" stroke="#315C9B" stroke-width="7" stroke-linecap="round"></line>
+                <line x1="970" y1="245" x2="1130" y2="245" stroke="#78A6DB" stroke-width="7" stroke-linecap="round"></line>
+                <rect x="1032" y="194" width="40" height="62" rx="5" fill="{repair_color}" fill-opacity="0.25" stroke="{repair_color}" stroke-width="2"></rect>
+                <text x="1050" y="290" text-anchor="middle" class="label">must be measured</text>
+                <text x="1050" y="315" text-anchor="middle" class="small">not predicted as success</text>
+
+                <line x1="600" y1="378" x2="600" y2="380" stroke="#65738A" stroke-width="3" marker-end="url(#rf-arrow)"></line>
+                <rect x="345" y="386" width="510" height="58" rx="12" fill="#EAF3FF" stroke="#315C9B" stroke-width="2"></rect>
+                <text x="600" y="412" text-anchor="middle" class="label">CONFIRMATION AND VALIDATION</text>
+                <text x="600" y="434" text-anchor="middle" class="small">sequence → phenotype → preserved function → non-target safety</text>
+              </svg>
+            </div>
+            """,
+            width="stretch",
+            # Keep the title and validation strip visible on narrow layouts.
+            height=620,
         )
-    st.markdown(
-        "**Decision chain:** verified genome → compatible editing route → target and PAM → delivery → "
-        "repair → sequence confirmation → phenotype and safety validation"
-    )
-    st.caption(
-        "AgriPAM supports evidence collection and design prioritization. Delivery, successful editing, "
-        "phenotype and safety require an approved strain-specific procedure and physical validation."
-    )
+
+        if pam_supported and guide_supported and learning_delivery and repair_supported:
+            st.success(
+                "The simulated design chain is complete enough to proceed to controlled experimental validation. "
+                "This does not predict that editing will succeed."
+            )
+        elif learning_pam == "No compatible PAM/target rule":
+            st.error(
+                "This nuclease cannot use the simulated target. Choose another target, another nuclease or a non-PAM-dependent route."
+            )
+        else:
+            missing_learning = [label for _, label, state in stage_states[:-1] if state != "Ready"]
+            st.warning("Evidence still needed for: " + ", ".join(missing_learning) + ".")
+
+        with st.expander("Explain the current simulation", expanded=False):
+            st.markdown(f"**Selected system:** {learning_nuclease}")
+            st.markdown(f"**Target requirement:** {selected_nuclease['target_rule']}")
+            st.markdown(f"**Molecular action:** {selected_nuclease['action']}")
+            st.markdown(
+                "**How to interpret it:** the guide supplies sequence specificity; the PAM or target rule permits recognition; "
+                "the nuclease binds, cuts or represses; delivery determines whether the machinery reaches the cell; repair "
+                "determines the resulting DNA change; and physical measurements establish whether the intended result occurred."
+            )
+            st.info(
+                "For an introduced SpCas9 or Cas12a tool, the displayed PAM is a property of that tool. For a native "
+                "CRISPR system, its strain-specific targeting rule must be inferred and experimentally validated."
+            )
+
+        with st.expander("How to read PAM notation (IUPAC legend)", expanded=False):
+            st.markdown(
+                """
+                **Common IUPAC nucleotide symbols**
+
+                - **N** = A, C, G or T
+                - **R** = A or G
+                - **V** = A, C or G
+
+                For a model that evaluates every exact three-base sequence, there are **4³ = 64 possible triplets**.
+
+                These 64 triplets are not universally valid PAMs. Each nuclease recognizes only a subset. For example,
+                **NGG** represents AGG, CGG, GGG and TGG, whereas **TTTV** represents TTTA, TTTC and TTTG.
+                """
+            )
+            st.info(
+                f"The figure currently shows **{display_target_rule}** because **{learning_nuclease}** is selected. "
+                "For an introduced editing tool, the PAM belongs to that nuclease. It is not automatically the PAM of "
+                "the bacterium's native CRISPR system."
+            )
+
+        st.divider()
+    with st.expander("Editing route selector: which route can make this change", expanded=False):
+        st.write(
+            "AgriPAM evaluates several routes separately. The preferred route must be able to create the intended "
+            "effect while preserving essential agricultural, developmental and community-complementarity functions. "
+            "A PAM elsewhere in the genome is irrelevant unless editing at that site can produce the intended effect."
+        )
+        st.dataframe(pd.DataFrame([
+            {"Route": "Native Type I-C candidate", "PAM or target rule": "Usually a 5\u2032 PAM; TTC is the current P. polymyxa hypothesis", "Action": "Cascade recognition followed by Cas3 interference", "When it can be preferred": "The isolate has an intact, active and deliverable strain-specific locus"},
+            {"Route": "SpCas9", "PAM or target rule": "NGG adjacent to the intended DNA target", "Action": "DNA cleavage", "When it can be preferred": "A unique target and compatible repair route are available"},
+            {"Route": "dCas9 / CRISPRi", "PAM or target rule": "NGG in a useful promoter or transcriptional region", "Action": "Repression without DNA cleavage", "When it can be preferred": "Reversible regulation is safer or more appropriate than a permanent edit"},
+            {"Route": "Cas12a / Cpf1", "PAM or target rule": "Typically TTTV; variant-specific", "Action": "Staggered DNA cleavage", "When it can be preferred": "A suitable target and supported delivery route are available"},
+            {"Route": "Alternative or insertion route", "PAM or target rule": "Variant-specific PAM, regulatory site or validated neutral locus", "Action": "Alternative targeting, regulation or function insertion", "When it can be preferred": "The intended locus lacks a useful PAM or the objective is to add a missing benefit"},
+        ]), hide_index=True, width="stretch")
+        st.caption(
+            "Ranking order: preserve required functions; match the biological objective; require a correctly positioned "
+            "target; evaluate guide uniqueness and off-target risk; then assess delivery, defence, repair and controls. "
+            "PAM compatibility indicates computational targetability, not successful editing."
+        )
+        st.divider()
+
+    with st.expander("Plan the edit: the chain for the chosen member", expanded=False):
+        objective_col, readout_col = st.columns(2)
+        with objective_col:
+            editing_objective = st.selectbox(
+                "Intended modification",
+                ["Not yet defined", "Gene deletion", "Gene insertion", "Sequence replacement", "Point mutation", "CRISPR interference (repression)", "Gene activation"],
+                key="editing_objective",
+                help="Define the biological change before guide or construct design.",
+            )
+        with readout_col:
+            phenotype_readout_choice = st.selectbox(
+                "Primary measurable readout",
+                [
+                    "Not yet selected",
+                    "Fluorescence reporter",
+                    "Antifungal inhibition",
+                    "Antibacterial inhibition",
+                    "Phosphate solubilization",
+                    "Nitrogen transformation",
+                    "Siderophore production",
+                    "Lipopeptide or metabolite production",
+                    "Hydrolytic-enzyme activity",
+                    "Root colonization",
+                    "Growth or fitness",
+                    "Transformation or editing efficiency",
+                    "Other — specify",
+                ],
+                key="phenotype_readout_choice",
+                help="Select the main quantitative measurement that would indicate whether the design worked.",
+            )
+            if phenotype_readout_choice == "Other — specify":
+                phenotype_readout = st.text_input(
+                    "Describe the other measurable readout",
+                    key="phenotype_readout_other",
+                    placeholder="Enter a measurable phenotype and, if possible, its unit",
+                ).strip()
+            elif phenotype_readout_choice == "Not yet selected":
+                phenotype_readout = ""
+            else:
+                phenotype_readout = phenotype_readout_choice
+        genome_ready = bool(st.session_state.get("full_workflow"))
+        objective_ready = editing_objective != "Not yet defined" and bool(phenotype_readout.strip())
+        # The objective and the readout used to stop here: nothing downstream read
+        # them, so stating them changed nothing the software did. They are now the
+        # project brief, which window 3 reads when it recommends an editing route.
+        # This window owns the brief; the SynCom hand-off writes design_handoff
+        # instead, so neither overwrites the other on a rerun.
+        st.session_state["project_brief"] = {"modification": editing_objective,
+                                             "readout": phenotype_readout}
+        bank_ranked = bool(st.session_state.get("syncom_result"))
+        design_ready = bool(st.session_state.get("design_handoff"))
+        roadmap_steps = [
+            ("1. Define the objective", "Specify deletion, insertion, replacement, repression or activation and its quantitative phenotype.", "Records the objective and connects it to candidate ranking.", "Specified" if objective_ready else "User input required"),
+            ("2. Verify the strain and genome", "Confirm strain identity, assembly quality, annotation and the exact target sequence.", "Processes FASTA, reads or an NCBI assembly into an auditable genome package.", "Genome analysed" if genome_ready else "Run Genome evaluation"),
+            ("3. Choose a compatible editing system", "Assess a native or introduced nuclease, recombinase, integrase or alternative editing route.", "Screens system components and compares literature-supported alternatives.", "Evaluate after genome analysis"),
+            ("4. Identify a compatible target", "Establish the PAM or targeting rule, guide uniqueness, position and gene consequence.", "Ranks supported sites and maps them to annotated genes.", "Evaluate after PAM evidence"),
+            ("5. Define the repair strategy", "Choose an appropriate repair template or a regulatory strategy such as CRISPRi.", "Reports repair-machinery indicators, compatibility and limitations.", "Experimental design required"),
+            ("6. Establish delivery", "Select a strain-compatible delivery, expression and selection architecture.", "Flags restriction, defence and plasmid-compatibility barriers.", "Strain-specific SOP required"),
+            ("7. Evaluate defence barriers", "Assess restriction–modification and other systems acting against incoming DNA.", "Runs available defence and restriction-system analyses.", "Evaluate after genome analysis"),
+            ("8. Define experimental controls", "Include parental, no-guide/delivery-only, positive and lower-ranked comparator controls.", "Generates a control-oriented results template.", "Approve before experiment"),
+            ("9. Confirm the genotype", "Verify the target locus, edit junctions, sequence and construct loss or persistence.", "Links confirmation records to the selected candidate.", "Wet-lab confirmation required"),
+            ("10. Validate function and safety", "Measure fitness, intended phenotype, preservation of beneficial functions and non-target effects.", "Links measurements to predictions for evidence updating.", "Wet-lab validation required"),
+        ]
+        for title, requirement, contribution, status in roadmap_steps:
+            with st.expander(f"{title} — {status}", expanded=title.startswith("1.")):
+                st.markdown(f"**What is required:** {requirement}")
+                st.markdown(f"**AgriPAM contribution:** {contribution}")
+                st.markdown(f"**Current status:** {status}")
+        # Three foundations, not two: the community comes before the chassis in
+        # this software, so a bank that has not been ranked is a missing
+        # foundation and not merely a later step.
+        completed_foundations = int(bank_ranked) + int(objective_ready or design_ready) + int(genome_ready)
+        st.progress(
+            completed_foundations / 3,
+            text=f"Bank-to-edit foundations completed: {completed_foundations}/3 "
+                 "(bank ranking, design decision, exact genome)",
+        )
+        if design_ready:
+            handoff_now = st.session_state["design_handoff"]
+            st.info(
+                "Active bank-derived design: chassis **%s**, objective **%s**, from %s."
+                % (handoff_now.get("chassis", "not selected"),
+                   handoff_now.get("objective", "not defined"),
+                   handoff_now.get("source", "the SynCom window"))
+            )
+        st.markdown(
+            "**Decision chain:** verified genome → compatible editing route → target and PAM → delivery → "
+            "repair → sequence confirmation → phenotype and safety validation"
+        )
+        st.caption(
+            "AgriPAM supports evidence collection and design prioritization. Delivery, successful editing, "
+            "phenotype and safety require an approved strain-specific procedure and physical validation."
+        )
 
 with tabs[1]:
     st.header("Genome-to-design workspace")
@@ -1163,12 +1305,11 @@ with tabs[1]:
         st.markdown("### 3. Introduced editor options")
 
         if not compatibility_df.empty:
-            st.components.v1.html(
+            render_figure(
                 build_introduced_editor_funnel(
                     compatibility_df.to_dict("records")
                 ),
                 height=560,
-                scrolling=False,
             )
 
         if not compatibility_df.empty:
@@ -1362,14 +1503,21 @@ with tabs[1]:
                                      if len(token) >= 4 and token not in ignored_terms)
                     return terms
 
-                protected_terms = _design_terms(protected_functions)
+                # Protected functions are resolved against annotation vocabulary
+                # and matched on whole words: the token-substring test let
+                # "N_free_growth" exclude an "iron-free hydrogenase" while
+                # "P_solubilization" protected nothing at all.
+                enforceable_protections, unenforceable_protections = (
+                    protected_functions_module.resolve(protected_functions))
                 objective_terms = _design_terms([objective_text])
                 route_candidates = introduced_targets_df.copy()
                 product_text = route_candidates.get(
                     "product", pd.Series("", index=route_candidates.index)
                 ).fillna("").astype(str).str.lower()
-                user_protected_overlap = product_text.apply(
-                    lambda value: any(term in value for term in protected_terms))
+                protected_hits = product_text.apply(
+                    lambda value: protected_functions_module.matched_functions(
+                        value, enforceable_protections))
+                user_protected_overlap = protected_hits.apply(bool)
                 growth_or_development_flag = ~route_candidates.get(
                     "growth_relevance_screen", pd.Series("not flagged", index=route_candidates.index)
                 ).fillna("not flagged").astype(str).str.lower().isin(["", "not flagged"])
@@ -1451,7 +1599,16 @@ with tabs[1]:
                         "This is a design recommendation, not a prediction of successful editing."
                         % (design_now.get("chassis", "the analysed chassis"), best_editor,
                            objective_text or "not defined"))
-                    st.dataframe(route_summary.drop(columns=["_priority"]), hide_index=True, width="stretch")
+                    route_display = route_summary.rename(columns={"_priority": "Priority score"})
+                    route_display["Priority score"] = route_display["Priority score"].round(1)
+                    st.dataframe(route_display, hide_index=True, width="stretch")
+                    st.caption(
+                        "Priority score = the best candidate's own priority for that route, then "
+                        "+25 for dCas9/CRISPRi when the objective is regulation and -10 when it is not, "
+                        "+10 when the chassis assessment is computationally compatible, and up to +20 "
+                        "for candidate neutral regions when the objective is to add a function. The "
+                        "ordering is this number: it was applied without being shown."
+                    )
                     if not best_pool.empty:
                         top = best_pool.iloc[0]
                         st.markdown(
@@ -1461,10 +1618,39 @@ with tabs[1]:
                                top.get("pam", "NA"), str(top.get("gene_relation", "unresolved")),
                                str(top.get("product", "")).strip() or "no annotated product"))
                     if protected_functions:
+                        # Say what each protection actually did. A count of zero
+                        # used to be invisible, because the automatic screens
+                        # contribute to the same exclusion total.
+                        per_function = {name: int(protected_hits.apply(
+                            lambda hits, wanted=name: wanted in hits).sum())
+                            for name in enforceable_protections}
+                        if per_function:
+                            st.dataframe(pd.DataFrame(
+                                [{"Protected function": name,
+                                  "Annotation words used": ", ".join(sorted(
+                                      enforceable_protections[name])),
+                                  "Candidates set aside": count}
+                                 for name, count in per_function.items()]),
+                                hide_index=True, width="stretch")
+                        silent = [name for name, count in per_function.items() if count == 0]
+                        if silent:
+                            st.warning(
+                                "These protections matched no annotated product in this genome, so they "
+                                "set nothing aside: " + ", ".join(silent)
+                                + ". The function may be absent, unannotated, or named differently here; "
+                                "it is not protected by this screen.",
+                                icon=":material/report:")
+                        if unenforceable_protections:
+                            st.error(
+                                "No annotation vocabulary is defined for: "
+                                + ", ".join(unenforceable_protections)
+                                + ". These functions cannot be protected by annotation keywords at all, "
+                                "and no candidate was set aside for them. Identify the genes yourself "
+                                "before designing against this genome.",
+                                icon=":material/block:")
                         st.caption(
-                            "Protected functions requested: " + ", ".join(protected_functions) + ". "
-                            "Exclusion here is based on annotation-keyword overlap. It cannot replace "
-                            "essential-gene, operon, promoter, polar-effect or phenotype analysis.")
+                            "Exclusion here is whole-word overlap with an annotated product. It cannot "
+                            "replace essential-gene, operon, promoter, polar-effect or phenotype analysis.")
                     st.warning(
                         "A candidate intergenic site is not automatically a validated neutral insertion site. "
                         "Confirm regulatory context, neighboring genes, operon structure, essentiality, "
@@ -1646,10 +1832,9 @@ with tabs[1]:
                 flank_bp=2500,
             )
 
-            st.components.v1.html(
+            render_figure(
                 explorer_html,
                 height=680,
-                scrolling=False,
             )
 
             screen_status = str(
@@ -1738,10 +1923,9 @@ with tabs[1]:
             retained_designs=retained_designs,
             pareto_designs=pareto_designs,
         )
-        st.components.v1.html(
+        render_figure(
             strategy_map_html,
             height=650,
-            scrolling=False,
         )
 
         reference_meta = full.get("mobile_reference_metadata", {})
@@ -1941,6 +2125,93 @@ with tabs[1]:
         with result_tabs[4]:
             st.warning("Candidate neutral regions are computational exclusions, not proven safe-harbor loci.")
             st.dataframe(pd.DataFrame(full["tables"].get("candidate_neutral_regions.tsv", [])), hide_index=True, width="stretch")
+        # Which characteristics of this genome are worth editing, and on what.
+        # The detector is a stated scoring function over the screens above, not
+        # a trained model, and it reports a characteristic nobody has looked
+        # for as untested rather than giving it a score of zero.
+        with st.expander("Valuable editing targets: what the evidence actually supports", expanded=True):
+            st.info(
+                "This panel ranks candidate characteristics of the analysed genome and of the strains in your "
+                "SynCom workbook. The ranking is a transparent weighted sum over the evidence listed in the "
+                "“What the evidence was” column — no classifier is involved, because no labelled set of edited "
+                "loci with measured agronomic outcomes exists to train or audit one against.",
+                icon=":material/biotech:",
+            )
+            trait_status_lookup = (dict(zip(status_df.get("name", []), status_df.get("status", [])))
+                                   if not status_df.empty else {})
+            syncom_bank = st.session_state.get("syncom_bank")
+            trait_rows = trait_detection.detect_traits(
+                functional_hits=full["tables"].get("agricultural_function_genes.tsv", []),
+                pam_context=full["tables"].get("pam_gene_context.tsv", []),
+                defence_hits=full["tables"].get("restriction_modification_systems.tsv", []),
+                mobility_hits=full["tables"].get("mobile_elements.tsv", []),
+                defence_screen_status=str(trait_status_lookup.get("defensefinder", "")),
+                annotation_available=bool(product_annotations),
+                bank_scores=(syncom_bank or {}).get("traits"),
+                bank_functions=(syncom_bank or {}).get("functions"),
+                catalogue=list(FUNCTIONAL_TERMS),
+            )
+            trait_counts = trait_detection.summarise(trait_rows)
+            t1, t2, t3, t4 = st.columns(4)
+            t1.metric("Candidate characteristics", trait_counts["candidates"])
+            t2.metric("Backed by a measurement", trait_counts["measurement_backed"],
+                      help="A 0-5 function score recorded for a strain in the SynCom workbook. "
+                           "Somebody ran an assay.")
+            t3.metric("Hypotheses only", trait_counts["hypotheses"],
+                      help="An annotation-keyword hit and no assay: the gene name matched, the "
+                           "function has not been measured.")
+            t4.metric("Untested", trait_counts["untested"],
+                      help="Nothing was found and nothing was measured, so these rows carry no "
+                           "score at all rather than a score of zero.")
+            trait_frame = pd.DataFrame(trait_rows)
+            if trait_frame.empty:
+                st.info("No characteristic catalogue was available for this run.")
+            else:
+                trait_view = trait_frame.rename(columns={
+                    "rank": "Rank", "characteristic": "Characteristic", "found_in": "Found in",
+                    "evidence": "What the evidence was", "evidence_kind": "Evidence kind",
+                    "support_count": "Support count", "measured_assays": "Measured assays",
+                    "extrapolated": "Extrapolated beyond any assay", "editable": "Editable",
+                    "editability_basis": "Why", "priority_score": trait_detection.SCORE_LABEL,
+                    "score_components_used": "Score components used",
+                })[[
+                    "Rank", "Characteristic", "Found in", "What the evidence was", "Evidence kind",
+                    "Support count", "Measured assays", "Extrapolated beyond any assay",
+                    "Editable", "Why", trait_detection.SCORE_LABEL, "Score components used",
+                ]]
+                st.dataframe(
+                    trait_view, hide_index=True, width="stretch",
+                    column_config={
+                        "What the evidence was": st.column_config.TextColumn(width="large"),
+                        "Why": st.column_config.TextColumn(width="large"),
+                    },
+                )
+                st.caption(
+                    f"What the ranking is: a weighted mean of the components in "
+                    f"{', '.join(f'{name} {weight:.2f}' for name, weight in trait_detection.WEIGHTS.items())}, "
+                    "taken only over the components that could be computed for that row — the “Score components "
+                    "used” column says how many that was. What it is not: a probability, an editing efficiency, "
+                    "or a measured phenotype. A blank workbook cell and an unavailable screen contribute nothing "
+                    "instead of contributing a zero, and a row with no component at all is left unscored and sorts "
+                    f"last. {trait_counts['unscored']} of {trait_counts['candidates']} row(s) are unscored here."
+                )
+                st.warning(
+                    "“Extrapolated beyond any assay” marks a characteristic whose only support is a gene-name "
+                    "match. It is a hypothesis to test, not a trait the strain has been shown to have. "
+                    "“Editable: no” means only that no supported strain-specific PAM site falls inside that "
+                    "locus; an introduced editor with a different PAM may still reach it."
+                )
+                st.download_button(
+                    "Download candidate characteristics",
+                    trait_frame.to_csv(sep="\t", index=False).encode(),
+                    "candidate_editing_characteristics.tsv", mime="text/tab-separated-values",
+                )
+                if not syncom_bank:
+                    st.caption(
+                        "No SynCom workbook has been read in this session, so no measured 0-5 function score "
+                        "reached this table. Every row here therefore rests on annotation or on nothing; load a "
+                        "workbook in the SynCom candidate bank window to add bench evidence."
+                    )
         st.download_button(
             "Download complete results package", full["bundle"],
             file_name="agripam_results.zip", mime="application/zip",
@@ -2039,10 +2310,37 @@ with tabs[3]:
                 st.error(str(error))
             else:
                 st.success(
-                    "Knowledgebase updated for this session: {added} record(s) added, "
-                    "{updated} updated, {unchanged} already present and unchanged."
-                    .format(**kb_merge)
+                    "Knowledgebase updated for this session: {rows_received} row(s) read, "
+                    "{added} record(s) added, {updated} updated, {unchanged} already present "
+                    "and unchanged.".format(**kb_merge)
                 )
+                # A dropped row used to be invisible: the duplicates were
+                # removed before the counts were taken, so importing two
+                # findings from one paper reported one addition and lost one
+                # result without a word.
+                if kb_merge["discarded"]:
+                    st.error(
+                        "%d imported row(s) were not kept. A record is identified by organism, "
+                        "strain, editing route and source, so two rows sharing all four are the "
+                        "same record and only the last was kept. Give the findings distinct "
+                        "sources, or distinguish the route, to keep both."
+                        % kb_merge["discarded"], icon=":material/report:")
+                    st.dataframe(pd.DataFrame(kb_merge["collisions"]), hide_index=True,
+                                 width="stretch")
+                if kb_merge["changes"]:
+                    with st.expander("What the update replaced (%d record(s))"
+                                     % len(kb_merge["changes"]), expanded=True):
+                        st.dataframe(pd.DataFrame([
+                            {"organism": change["organism"], "strain": change["strain"],
+                             "editing route": change["editing_route"],
+                             "source": change["source_id"], "field": field["field"],
+                             "was": field["was"], "now": field["now"]}
+                            for change in kb_merge["changes"] for field in change["fields"]]),
+                            hide_index=True, width="stretch")
+                        st.caption(
+                            "The superseded values are shown here only: the knowledgebase keeps "
+                            "the current state of each record, not its history. Export the table "
+                            "before an import if the previous values must be retained.")
     st.session_state["agricultural_kb_records"] = kb
 
     reviewed_dates = pd.to_datetime(kb.get("last_reviewed", pd.Series(dtype=str)), errors="coerce")
@@ -2082,10 +2380,14 @@ with tabs[3]:
         if search_kb.strip():
             searchable = visible_kb[["organism", "strain", "agricultural_role", "editing_route"]].astype(str).agg(" ".join, axis=1)
             visible_kb = visible_kb[searchable.str.contains(re.escape(search_kb.strip()), case=False, na=False)]
+        # Exact equality counted "not reported" and "Unknown for this subtype"
+        # as reported evidence, hiding them from the filter that looks for
+        # unknowns. knowledgebase.pam_is_reported owns the reading.
+        pam_reported = visible_kb["pam_or_target_requirement"].map(knowledgebase.pam_is_reported)
         if pam_filter == "Reported or tool-defined":
-            visible_kb = visible_kb[~visible_kb["pam_or_target_requirement"].str.lower().isin(["", "unknown", "not inferred"])]
+            visible_kb = visible_kb[pam_reported]
         elif pam_filter == "Unknown/not inferred":
-            visible_kb = visible_kb[visible_kb["pam_or_target_requirement"].str.lower().isin(["", "unknown", "not inferred"])]
+            visible_kb = visible_kb[~pam_reported]
 
     st.dataframe(
         visible_kb,
@@ -2253,9 +2555,15 @@ with tabs[4], st.expander("Editing-system modules and capabilities", expanded=Tr
 
 with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel workbook and get the ranking", expanded=True):
     st.write(
-        "Enter your tested strains in the Excel template (one row per strain, bacterium or fungus, functions scored 0–5, blank = not tested), "
-        "upload it here, and the software assembles a compatible community of two or more components, finds its functional gaps and ranks which "
-        "member (bacterium or fungus) is the best genome-editing chassis. Fungi with function scores count as members; their compatibility with bacteria and with each other is checked. Nothing is uploaded anywhere: the file is analysed in this session."
+        "Enter your tested strains in the Excel template — one row per strain, bacterium or fungus, functions "
+        "scored 0–5, **a blank cell meaning not tested rather than negative** — then point the software at it "
+        "below. It assembles a compatible community of two or more components, finds the functions that "
+        "community is missing, and ranks which member is the best genome-editing chassis. Fungi carrying "
+        "function scores count as members, and their compatibility with bacteria and with each other is checked."
+    )
+    st.caption(
+        "The workbook is read in this session and is not stored or sent anywhere. A web link is the one "
+        "exception, and only outward: the file is fetched from the host you name."
     )
     syncom_dir_in = ROOT / "data" / "syncom"
     d1, d2 = st.columns(2)
@@ -2268,15 +2576,90 @@ with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel wo
             column.download_button(label, file_path.read_bytes(), filename,
                                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                                    key=f"dl_{filename}", width="stretch")
-    uploaded_bank = st.file_uploader("Upload your completed workbook", type=["xlsx"], key="syncom_upload")
-    use_example = st.checkbox("Try the synthetic example instead (invented strains S1–S6, not real data)",
-                              key="syncom_use_example")
-    bank_source = uploaded_bank if uploaded_bank is not None else (
-        io.BytesIO((syncom_dir_in / "SynCom_example_filled.xlsx").read_bytes())
-        if use_example and (syncom_dir_in / "SynCom_example_filled.xlsx").exists() else None)
-    if bank_source is None:
-        st.info("Upload a workbook, or tick the box above to try the example.")
+    # What goes in the workbook, sheet by sheet, so it can be filled in without
+    # leaving the window. A blank cell means "not tested" everywhere in it.
+    with st.expander("What goes in each sheet", expanded=False):
+        st.caption(
+            "One rule holds across every sheet: **a blank cell means not tested, never a negative result.** "
+            "An untested strain is never scored as a failure, and a pair nobody has put on a plate together "
+            "is never treated as incompatible."
+        )
+        st.markdown(
+            "**Strains** — one row per organism you have tested.\n\n"
+            "| column | what to put in it |\n|---|---|\n"
+            "| `strain` | your own code for the isolate, unique in the sheet (for example `B34`) |\n"
+            "| `kind` | `bacterium` or `fungus`. Blank means bacterium. A fungus with function scores is a "
+            "scored member of the community, not only a partner to be compatible with |\n"
+            "| `identification` | the species or genus as far as you have identified it, free text |\n"
+            "| `biosafety_hold` | `yes` puts the strain on hold and out of every community. Blank is treated as "
+            "eligible and warns you so |\n"
+            "| `pathogen_screen_score` | 0–100 from your own screen. At 30 or above the strain is held |\n"
+            "| `editing_precedent` | `species`, `genus` or `none` — whether anyone has edited this organism before |\n"
+            "| *any other column* | a function you measured, **scored 0–5**. Add as many as you like: "
+            "`P_solubilization`, `chitinase`, `biocontrol_breadth`. Leave the cell blank where you did not test it |\n"
+        )
+        st.markdown(
+            "**Fungi_compatibility** — one row per bacterium tested against one fungus: "
+            "`strain`, `fungus`, and `symbol` as `+++`, `++`, `+`, `-+` or `-`.\n\n"
+            "**Fungus_compatibility** *(optional)* — two fungi against each other: "
+            "`fungus_a`, `fungus_b`, `symbol`, same scale.\n\n"
+            "**Bacteria_compatibility** — two bacteria against each other: "
+            "`strain_a`, `strain_b`, `outcome` as `mixes` or `inhibits`.\n\n"
+            "**Community** *(optional)* — `member` and `type`, if you already know which strains you want. "
+            "Leave it empty and the software assembles a compatible community for you.\n\n"
+            "**Instructions** — notes in the template; the software ignores this sheet."
+        )
+
+    st.markdown("**Where is your bank?**")
+    source_kind = st.radio(
+        "Source of the workbook",
+        ["Upload a file", "Web link", "File on this computer", "Synthetic example"],
+        horizontal=True, label_visibility="collapsed", key="syncom_source_kind",
+        captions=["from this browser", "http(s) to an .xlsx",
+                  "a path on the machine running AgriPAM", "invented strains S1–S6"],
+    )
+    bank_source, source_label = None, ""
+    if source_kind == "Upload a file":
+        uploaded_bank = st.file_uploader("Completed workbook (.xlsx)", type=["xlsx", "xlsm"],
+                                         key="syncom_upload")
+        if uploaded_bank is not None:
+            bank_source, source_label = uploaded_bank, uploaded_bank.name
+        else:
+            st.info("Choose your completed workbook, or pick another source above.")
+    elif source_kind == "Web link":
+        link = st.text_input("Link to the workbook", key="syncom_url",
+                             placeholder="https://your-lab.example.org/bank/SynCom_bank.xlsx",
+                             help="A direct link to the file itself. A share page that asks for a sign-in "
+                                  "will not work: the software is not signed in to it.")
+        if link.strip():
+            try:
+                bank_source, source_label = bank_sources.from_url(link), link.strip()
+            except ValueError as error:
+                st.error(str(error))
+        else:
+            st.info("Paste a direct link to an .xlsx file. It is fetched from the host you name "
+                    "and read in this session only.")
+    elif source_kind == "File on this computer":
+        local_path = st.text_input("Path to the workbook", key="syncom_path",
+                                   placeholder=str(syncom_dir_in / "SynCom_example_filled.xlsx"),
+                                   help="The path on the machine running AgriPAM, which is this computer "
+                                        "unless someone is hosting it for you.")
+        if local_path.strip():
+            try:
+                bank_source, source_label = bank_sources.from_path(local_path), local_path.strip()
+            except ValueError as error:
+                st.error(str(error))
+        else:
+            st.info("Give the full path to an .xlsx file. Nothing is copied or uploaded; it is read in place.")
     else:
+        example_path = syncom_dir_in / "SynCom_example_filled.xlsx"
+        if example_path.exists():
+            bank_source, source_label = io.BytesIO(example_path.read_bytes()), example_path.name
+            st.warning("Strains S1–S6 are invented for demonstration. Nothing here is measured data.",
+                       icon=":material/science:")
+        else:
+            st.error("The bundled example workbook is missing from data/syncom/.")
+    if bank_source is not None:
         try:
             from agripam import syncom_io
             sheets_in = syncom_io.read_workbook(bank_source)
@@ -2290,6 +2673,10 @@ with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel wo
         for issue in bank_issues:
             (st.error if issue["level"] == "error" else st.warning)(f"{issue['where']}: {issue['message']}")
         if user_bank is not None:
+            # The genome window's trait detector reads the measured 0-5 scores
+            # from here, so that a characteristic the bench actually scored is
+            # not presented there as an annotation guess.
+            st.session_state["syncom_bank"] = user_bank
             strains_in = list(user_bank["traits"])
             fungi_seen = sorted({fn for per in user_bank["fungi"].values() for fn in per}
                                 | {s for s, k in user_bank.get("kind", {}).items() if k == "fungus"})
@@ -2333,8 +2720,25 @@ with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel wo
                     excluded = [r["strain"] for r in result_in["ranking"] if not r["safety_eligible"]]
                     if excluded:
                         st.warning("Not ranked as chassis because of a biosafety flag: " + ", ".join(excluded))
+                    # A member can be safe and still unrankable, because the
+                    # evidence to rank it does not exist. Saying so is the
+                    # point: it names the plate test that would settle it.
+                    no_evidence = [r for r in result_in["ranking"]
+                                   if r["safety_eligible"] and not r.get("rankable", True)]
+                    if no_evidence:
+                        st.warning(
+                            "Not ranked for lack of evidence, not for a bad result: "
+                            + "; ".join("%s (%s)" % (r["strain"], r["not_ranked_reason"]) for r in no_evidence),
+                            icon=":material/science:")
                     st.markdown("**Chassis ranking**")
-                    st.dataframe(pd.DataFrame(result_in["ranking"]), hide_index=True, width="stretch")
+                    ranking_display = pd.DataFrame(result_in["ranking"])
+                    for column, absent in (("fit_score", "not tested"),
+                                           ("dispensability_score", "not applicable"),
+                                           ("composite", "not ranked")):
+                        if column in ranking_display:
+                            ranking_display[column] = [
+                                absent if value != value else value for value in ranking_display[column]]
+                    st.dataframe(ranking_display, hide_index=True, width="stretch")
                     st.markdown("**Function coverage (best score in the community)**")
                     st.dataframe(pd.DataFrame({"function": list(result_in["coverage"]),
                                                "best score": list(result_in["coverage"].values())}),
@@ -2355,10 +2759,16 @@ with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel wo
                     # window 3; the project brief in window 1 is left alone, so
                     # a rerun of either does not overwrite the other.
                     st.markdown("### Send this SynCom decision to genome design")
-                    eligible_chassis = [row["strain"] for row in result_in["ranking"] if row.get("safety_eligible")]
+                    # Only members the bank can actually rank are offered: a
+                    # chassis chosen with no compatibility evidence would carry
+                    # a decision forward that nothing supports.
+                    eligible_chassis = [row["strain"] for row in result_in["ranking"]
+                                        if row.get("safety_eligible") and row.get("rankable", True)]
                     if not eligible_chassis:
-                        st.warning("No member of this community is eligible as a chassis, so there is no "
-                                   "decision to carry forward.")
+                        st.warning("No member of this community can be carried forward as a chassis: "
+                                   + ("; ".join(sorted({row["not_ranked_reason"] for row in result_in["ranking"]
+                                                        if row.get("not_ranked_reason")}))
+                                      or "none is eligible."))
                     else:
                         first_row = next((row for row in result_in["ranking"] if row["rank"] == 1), None)
                         default_chassis = (first_row["strain"] if first_row and first_row["strain"] in eligible_chassis
@@ -2400,8 +2810,10 @@ with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel wo
                         protected_functions = st.multiselect(
                             "Functions that must not be disrupted", protected_options,
                             default=protected_options, key="scenario_protected_functions",
-                            help="A candidate target whose annotation overlaps one of these is set aside in "
-                                 "window 3 rather than ranked.")
+                            help="A candidate whose annotated product names one of these is set aside in "
+                                 "window 3 rather than ranked. Window 3 reports how many candidates each "
+                                 "one set aside, and says so when a function cannot be matched to "
+                                 "annotation vocabulary at all.")
                         if st.button("Use this decision in Genome evaluation", type="primary",
                                      key="scenario_handoff"):
                             if not chosen_objective:
@@ -2465,6 +2877,14 @@ with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel wo
                             "score": row["score"],
                             "functions delivered (%)": row["function_coverage_percent"],
                             "pairs with evidence (%)": row["interaction_evidence_percent"],
+                            # The score's compatibility term averages over every
+                            # pair, so an untested pair enters it as 0. This
+                            # column is the same quantity over the tested pairs
+                            # only: it was computed and then dropped, which left
+                            # the caption calling the diluted term "observed".
+                            "observed compatibility (%)": (
+                                "not tested" if row["observed_compatibility_percent"] is None
+                                else row["observed_compatibility_percent"]),
                             "below threshold": row["below_threshold"],
                             "not measured": row["not_measured"],
                             "untested pairs": row["untested_pairs"],
@@ -2472,15 +2892,18 @@ with tabs[2], st.expander("Analyze your own bank: fill in or upload the Excel wo
                         hide_index=True, width="stretch",
                     )
                     st.caption(
-                        "%d combination(s) examined: %s. Score = 60%% function coverage, 25%% observed "
-                        "compatibility, 15%% score strength; a community holding a pair measured as "
-                        "inhibiting is not offered at all."
+                        "%d combination(s) examined: %s. Score = 60%% function coverage, 25%% mean "
+                        "compatibility over every pair, 15%% score strength. An untested pair enters that "
+                        "compatibility term as zero, so a sparsely tested community scores lower rather than "
+                        "being assumed compatible; the 'observed compatibility' column is the same quantity "
+                        "over the tested pairs only. A community holding a pair measured as inhibiting is "
+                        "not offered at all."
                         % (ranked_in["evaluated"],
                            "the whole space, so this ranking is complete" if ranked_in["exhaustive"]
                            else "a bounded search, so this is not a proof that no better community exists")
                     )
 
-with tabs[2], st.expander("Community-aware chassis selection: which SynCom member should be edited?", expanded=True):
+with tabs[2], st.expander("Community-aware chassis selection: which SynCom member should be edited?", expanded=False):
     st.write(
         "Starting from strains whose agricultural effects were already tested in the laboratory, this module asks "
         "which member of a compatible community is the best genome-editing chassis. It favours a member whose own "
@@ -2526,7 +2949,7 @@ with tabs[2], st.expander("Community-aware chassis selection: which SynCom membe
             "data/syncom/strain_metadata.tsv are same-species references, not the isolates."
         )
 
-with tabs[2], st.expander("Native-bank evidence and candidate selection", expanded=True):
+with tabs[2], st.expander("Native-bank evidence and candidate selection", expanded=False):
     st.header("Laboratory bank: candidate SynCom (worked example)")
     st.write(
         "This page evaluates candidate members of a native synthetic microbial community designed to protect crops "
@@ -2783,7 +3206,11 @@ with tabs[2], st.expander("Native-bank evidence and candidate selection", expand
         for _, isolate_row in native_cohort.iterrows():
             isolate = str(isolate_row["strain"])
             organism = str(isolate_row["identification"])
-            matches = valid_results[valid_results["isolate"].eq(isolate)] if not valid_results.empty else pd.DataFrame()
+            # One survey row can name several submitted isolates ("B59, B58"),
+            # so an equality test finds nothing and the isolate is reported as
+            # never screened. It was screened; the screen came back negative.
+            matches = (valid_results[valid_results["isolate"].apply(survey_tables.mentions, args=(isolate,))]
+                       if not valid_results.empty else pd.DataFrame())
             screened = int(matches["canonical_assembly"].nunique()) if not matches.empty else 0
             if not matches.empty:
                 complete_values = pd.to_numeric(matches["complete_interference_operons"], errors="coerce").fillna(0)
@@ -2792,7 +3219,11 @@ with tabs[2], st.expander("Native-bank evidence and candidate selection", expand
             else:
                 positives = pd.DataFrame()
             positive_count = len(positives)
-            subtypes = sorted(set(positives["predicted_subtypes"].astype(str))) if positive_count else []
+            # Each cell lists every subtype found in one genome, so the cells
+            # are split before they are counted: a set of raw cells repeats
+            # I-E and I-F once per combination it appears in.
+            subtypes = ([subtype for subtype, _ in survey_tables.subtype_support(positives["predicted_subtypes"])]
+                        if positive_count else [])
             pam_evidence = "Pending spacer/mobile matching" if positive_count else "Not inferred"
             evidence = (f"{positive_count}/{screened} complete references; Type {', Type '.join(subtypes)}"
                         if positive_count else
@@ -2821,6 +3252,11 @@ with tabs[2], st.expander("Native-bank evidence and candidate selection", expand
                 "Antagonism input": isolate_row.get("pathogen_score", "Not measured"),
                 "Beneficial compatibility": isolate_row.get("beneficial_compatibility", "Not measured"),
                 "Native-system reference evidence": evidence,
+                # The filter below used to recover this from the rendered
+                # sentence, so an isolate whose evidence string named only a
+                # subtype the pattern did not anticipate would have dropped out
+                # of the candidate list without a word.
+                "_reference_system": bool(positive_count) or isolate == "B34",
                 "Native system type(s)": ", ".join(f"Type {value}" for value in subtypes) if subtypes else "Not detected / pending",
                 "PAM evidence": pam_evidence,
                 "Submitted-isolate validation": validation_status,
@@ -2842,19 +3278,14 @@ with tabs[2], st.expander("Native-bank evidence and candidate selection", expand
             help="A candidate has a complete native system in at least one related public reference. Validated means the submitted isolate itself has passed sequence and laboratory confirmation.",
         )
         if evidence_filter == "Native-system candidates":
-            displayed_decisions = sequencing_decisions[
-                sequencing_decisions["Native-system reference evidence"].str.contains("Type I", regex=False)
-                | sequencing_decisions["Native-system reference evidence"].str.contains("complete references", regex=False)
-            ]
-            displayed_decisions = displayed_decisions[
-                ~displayed_decisions["Native-system reference evidence"].str.startswith("0/")
-            ]
+            displayed_decisions = sequencing_decisions[sequencing_decisions["_reference_system"]]
         elif evidence_filter == "Experimentally validated":
             displayed_decisions = sequencing_decisions[
                 sequencing_decisions["Submitted-isolate validation"].str.startswith("VALIDATED")
             ]
         else:
             displayed_decisions = sequencing_decisions
+        displayed_decisions = displayed_decisions.drop(columns="_reference_system")
         st.dataframe(displayed_decisions, hide_index=True, width="stretch",
                      column_config={
                          "Decision": st.column_config.TextColumn("Sequencing/validation decision", width="large"),
@@ -2868,7 +3299,7 @@ with tabs[2], st.expander("Native-bank evidence and candidate selection", expand
             "requirement, editing outcome, sequence confirmation and phenotype/safety assessment."
         )
         st.download_button("Download strain sequencing decisions",
-                           sequencing_decisions.to_csv(sep="\t", index=False).encode("utf-8"),
+                           sequencing_decisions.drop(columns="_reference_system").to_csv(sep="\t", index=False).encode("utf-8"),
                            "native_bank_sequencing_validation_decisions.tsv", mime="text/tab-separated-values")
     st.info(
         "A strain can still be edited with an introduced system. For example, the Agricultural editing knowledgebase "
@@ -2883,32 +3314,66 @@ with tabs[2], st.expander("Reference 64-triplet PAM model"):
         "prioritization model, not a strain-specific result for the uploaded genome."
     )
     pam = st.text_input("Candidate 3-nt PAM", "TTC", max_chars=3).upper()
-    mobile = st.toggle("Target lies near mobile-element features", value=True)
+    # Defaulted to on, this opened asserting mobile-element context nobody had
+    # evidenced -- and for TTC that is the difference between a score of 81.3
+    # and one of 97.2. The equivalent toggle in the benchmark panel below has
+    # always been off by default, with this same help text.
+    mobile = st.toggle("Target lies near mobile-element features", value=False,
+                       help="Use only when the target region has independent mobile-element evidence.")
+    support_entry = reference_pam_model.support_for(pam_support, pam, mobile)
     try:
         result = score_pam(pam, mobile, score_rows)
         p1, p2, p3 = st.columns(3)
-        p1.metric("Model probability", f"{result['percent']:.1f}%")
+        # Called "Model probability", this read as a chance of success. The
+        # model is fit with balanced class weights on a set where 15 of 1515
+        # contexts are positive, so its output is not on the data's scale:
+        # TTC with no mobile element scored 81.3% against 1 observed positive
+        # in 19 contexts. It orders candidates; it does not quantify them.
+        p1.metric(reference_pam_model.SCORE_LABEL, f"{result['percent']:.1f}")
         p2.metric("Rank in context", f"{result['rank']} / 64")
-        p3.metric("Mobile-context feature", "Yes" if mobile else "No")
+        p3.metric("Observed positives", f"{support_entry['positives']} / {support_entry['contexts']}")
+        if reference_pam_model.is_extrapolated(support_entry):
+            st.warning(reference_pam_model.describe_support(support_entry), icon=":material/warning:")
+        else:
+            st.success(reference_pam_model.describe_support(support_entry), icon=":material/check_circle:")
         st.info(
-            "This score ranks sequence contexts; it is not a measured cleavage "
-            "or editing efficiency."
+            "The score orders sequence contexts. It is not a probability on the scale of the "
+            "training data, and not a measured cleavage or editing efficiency: the model is fit "
+            "with balanced class weights on evidence where every positive example is TTC, so the "
+            "other 63 triplets are ranked by position coefficients rather than by observed success."
         )
     except (ValueError, KeyError) as error:
         st.error(str(error))
 
     context_value = 1 if mobile else 0
-    ranking = pd.DataFrame(score_rows)
+    ranking = pd.DataFrame(reference_pam_model.annotate_ranking(score_rows, pam_support))
     ranking = ranking[ranking["mobile_nearby"].astype(int) == context_value].copy()
     ranking["predicted_percent"] = ranking["predicted_percent"].astype(float)
+    ranking["rank_within_context"] = ranking["rank_within_context"].astype(int)
     ranking = ranking.sort_values("rank_within_context").head(10)
     st.dataframe(
-        ranking[["rank_within_context", "pam3", "predicted_percent"]],
+        ranking[["rank_within_context", "pam3", "predicted_percent",
+                 "observed_positives", "observed_contexts", "evidence"]],
         hide_index=True,
         width="stretch",
+        column_config={
+            "rank_within_context": st.column_config.NumberColumn("Rank"),
+            "pam3": st.column_config.TextColumn("PAM"),
+            # Printed raw, this read "81.26650733084303" beside a metric
+            # saying 81.3.
+            "predicted_percent": st.column_config.NumberColumn(
+                reference_pam_model.SCORE_LABEL, format="%.1f"),
+            "observed_positives": st.column_config.NumberColumn("Observed positives"),
+            "observed_contexts": st.column_config.NumberColumn("Observed contexts"),
+            "evidence": st.column_config.TextColumn("Evidence"),
+        },
+    )
+    st.caption(
+        "Every positive example in the training evidence is TTC. A row marked extrapolated has "
+        "no observed positive context of its own, whatever its rank."
     )
 
-with tabs[2], st.expander("Editor-specific target designer: TTC, NGG and TTTV", expanded=True):
+with tabs[2], st.expander("Editor-specific target designer: TTC, NGG and TTTV", expanded=False):
     st.subheader("Editor-specific target designer")
     st.write(
         "Choose the editing route first. AgriPAM then applies that system's PAM orientation and guide length "
@@ -3059,13 +3524,23 @@ with tabs[2], st.expander("Native-bank defence and editing-system atlas"):
             corrected["complete_interference_operons"], errors="coerce").fillna(0)
         corrected["trusted_arrays"] = pd.to_numeric(corrected["trusted_arrays"], errors="coerce").fillna(0)
         corrected = corrected[(corrected["complete_interference_operons"] > 0) & (corrected["trusted_arrays"] > 0)]
-        for (isolate, organism), group in corrected.groupby(["isolate", "reference_species"]):
+        # A survey row can name several submitted isolates in one cell, which
+        # grouped as the single isolate "B59, B58". Each named isolate gets its
+        # own row; the public genome is shared evidence for both.
+        corrected = corrected.assign(bank_isolate=corrected["isolate"].map(survey_tables.split_cell)).explode("bank_isolate")
+        corrected = corrected[corrected["bank_isolate"].notna()]
+        for (isolate, organism), group in corrected.groupby(["bank_isolate", "reference_species"]):
             validation_record = (native_validation[native_validation["strain"].eq(isolate)].iloc[0].to_dict()
                                  if not native_validation.empty and native_validation["strain"].eq(isolate).any() else {})
             atlas_rows.append({
                 "Bank isolate": isolate,
                 "Provisional organism": organism,
-                "Native system type(s)": ", ".join(f"Type {value}" for value in sorted(set(group["predicted_subtypes"].astype(str)))),
+                # The cells are per-genome subtype lists, so they are split
+                # and counted rather than prefixed whole: B55 read "Type I-E,
+                # I-F, Type I-E, I-F, II-D, III-B, ..." and made a subtype seen
+                # in one genome of five look like one seen in all five.
+                "Native system type(s)": survey_tables.format_subtypes(
+                    group["predicted_subtypes"], group["canonical_assembly"].nunique()),
                 "Positive public-reference evidence": f"{int(group['canonical_assembly'].nunique())} complete genome(s)",
                 "Trusted arrays": int(pd.to_numeric(group["trusted_arrays"], errors="coerce").fillna(0).sum()),
                 "PAM status": "Not yet inferred; spacer/mobile matching required",
@@ -3104,24 +3579,45 @@ with tabs[2], st.expander("Native-bank defence and editing-system atlas"):
         "or PAM evidence, editing outcome, and phenotype/safety confirmation."
     )
 
-with tabs[4], st.expander("Reproducibility contract", expanded=True):
+with tabs[4], st.expander("Reproducibility contract", expanded=False):
     st.subheader("Reproducibility contract")
+    # Every line below is asserted by tests/test_reproducibility_contract.py.
+    # These were six sentences that nothing checked, in the window whose whole
+    # subject is verifiability: one of them was already untrue, because two
+    # table downloads are workbooks rather than plain text.
     st.markdown(
         """
         - Exact assembly accessions and versions are retained.
-        - Fixed random seeds are recorded in `config/project.yaml`.
-        - Close homologues are grouped during model cross-validation.
+        - The random seed is declared in `config/project.yaml` and every script uses that value.
+        - Close homologues are grouped during model cross-validation: the Type I-C models use
+          grouped five-fold cross-validation with the spacer query as the group, so related
+          contexts never sit in both the training and the test fold.
+        - The guide-activity model is trained and tested on the published split; its measured
+          correlation is shown in the external-validation window rather than asserted here.
         - Raw predictions are separated from curated biological conclusions.
         - All inferred PAMs remain predictions until experimental validation.
-        - Tables used by this application are downloadable, plain-text TSV files.
+        - Evidence and genome tables download as plain-text TSV; the SynCom and construct
+          workbooks download as `.xlsx` and run reports as JSON.
+        - Every run report carries the AgriPAM version, the git commit and the seed, so an
+          exported result can be traced to the code that produced it.
         """
+    )
+    contract_provenance = provenance_module.run_provenance(ROOT)
+    p1, p2, p3 = st.columns(3)
+    p1.metric("AgriPAM version", contract_provenance["agripam_version"])
+    p2.metric("Commit", contract_provenance["git_commit"][:12]
+              if contract_provenance["git_commit"] != "not a git checkout" else "Not a git checkout")
+    p3.metric("Random seed", contract_provenance["random_seed"])
+    st.caption(
+        "These are the values this running instance will write into every run report. "
+        "A deployment installed without its git history reports the version alone, and says so."
     )
     st.code("python -m unittest discover -s tests -v", language="bash")
 
 with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
     st.subheader("Type I-C TTC benchmark genome scan")
     st.write(
-        "Upload a genome FASTA or enter a versioned NCBI assembly accession. This quick demonstration "
+        "Upload a genome FASTA or enter a versioned NCBI assembly accession. In this quick demonstration "
         "AgriPAM validates the sequence, summarizes the assembly, finds "
         "5′-TTC-compatible Type I-C targets on both strands, applies sequence "
         "quality checks and exports an auditable candidate table."
@@ -3225,16 +3721,40 @@ with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
                 hide_index=True,
                 width="stretch",
                 column_config={
+                    # The bar used to run 0 to 100 while no score could fall
+                    # below the constant PAM offset, so every candidate drew a
+                    # bar at least three-quarters full and a 9-point spread
+                    # between best and worst was invisible. It now spans the
+                    # range this run's scores can actually occupy.
                     "design_score": st.column_config.ProgressColumn(
-                        "Design score", min_value=0, max_value=100, format="%.1f"
+                        "Design score",
+                        min_value=float(genome_stats.get("design_score_offset", 0.0)),
+                        max_value=float(genome_stats.get("design_score_ceiling", 100.0)),
+                        format="%.1f",
                     ),
+                    # The part that varies between candidates, which is what
+                    # the ranking is actually made of.
+                    "sequence_score": st.column_config.ProgressColumn(
+                        "Sequence score", min_value=0, max_value=100, format="%.1f"
+                    ),
+                    "pam_contribution": st.column_config.NumberColumn(
+                        "PAM offset (constant)", format="%.2f"),
                     "gc_percent": st.column_config.NumberColumn("GC (%)", format="%.2f"),
-                    "pam_model_percent": st.column_config.NumberColumn("PAM model (%)", format="%.2f"),
+                    "pam_model_percent": st.column_config.NumberColumn(
+                        "PAM prioritization score", format="%.2f"),
                 },
             )
             st.caption(
                 f"Showing {len(shown):,} of {len(candidate_table):,} candidates. "
                 "Exact genome copies are reported; approximate off-target search remains required."
+            )
+            st.info(
+                f"Every candidate in this run carries the same PAM term, "
+                f"{genome_stats.get('design_score_offset', 0.0):.2f} of the design score, because the "
+                "scanner finds only TTC. What orders the table is the sequence score: GC content, exact "
+                "genome copies and homopolymer length. Asserting a mobile-element context raises every "
+                "design score by the same amount and changes no ranking, so design scores from runs with "
+                "different context assumptions are not comparable."
             )
             # Interactive genomic target explorer
             if analysis.get("records"):
@@ -3263,15 +3783,19 @@ with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
                     selected_candidate=selected_candidate,
                 )
 
-                st.components.v1.html(
+                render_figure(
                     explorer_html,
                     height=520,
-                    scrolling=False,
                 )
 
+            # Without these three fields an exported analysis cannot say which
+            # release produced it, which is the one question an archived,
+            # DOI-cited result has to answer.
+            run_provenance = provenance_module.run_provenance(ROOT)
             result_report = {
                 "tool": "AgriPAM",
                 "product": "AgriPAM",
+                "provenance": run_provenance,
                 "analysis": "Type I-C 5'-TTC quick genome scan",
                 "source": analysis["source"],
                 "protospacer_length": analysis["protospacer_length"],
@@ -3282,6 +3806,7 @@ with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
             manifest = {
                 "product": "AgriPAM",
                 "former_products": ["AgriPAM-AI", "RhizoForge-Select"],
+                "provenance": run_provenance,
                 "run_timestamp_utc": datetime.now(timezone.utc).isoformat(),
                 "source": analysis["source"],
                 "parameters": {
@@ -3290,6 +3815,9 @@ with tabs[2], st.expander("Type I-C TTC benchmark genome scan"):
                     "mobile_context_assumption": int(genome_stats["mobile_context_assumption"]),
                 },
                 "environment": {
+                    "agripam": run_provenance["agripam_version"],
+                    "git_commit": run_provenance["git_commit"],
+                    "random_seed": run_provenance["random_seed"],
                     "python": platform.python_version(),
                     "platform": platform.platform(),
                     "streamlit": getattr(st, "__version__", "unknown"),
@@ -3425,7 +3953,10 @@ with tabs[5]:
             v1.metric("Pooled Spearman ρ", f"{observed['spearman_rho']:.3f}")
             v2.metric("Median within-gene ρ", f"{observed['median_within_gene_spearman']:.3f}")
             v3.metric("Permutation-control ρ", f"{control['spearman_rho']:.3f}")
-            st.caption("Primary endpoint: negative OD1 log2 fold-change (higher = stronger depletion). Nine genes, one E. coli genome; this is not a held-out-genome test.")
+            st.caption(
+                "Primary endpoint: negative OD1 log2 fold-change (higher = stronger depletion). "
+                f"{int(gse196911_manifest['n_genes'])} genes, one E. coli genome; this is not a "
+                "held-out-genome test.")
             bootstrap = gse196911_validation_metrics.get("cluster_bootstrap", {})
             null = gse196911_validation_metrics.get("permutation_null", {})
             if bootstrap.get("status") == "complete":
@@ -3510,8 +4041,8 @@ with tabs[5]:
         st.subheader("Predefined bacterial Cas9 released holdout")
         st.write(
             "A transparent sequence model was fitted on the released crisprHAL TevSpCas9 training table only. "
-            "The 5,049 test sequences were separated from their activities, predictions were frozen and "
-            "checksummed, and the outcomes were joined afterward."
+            f"The {crisprhal_metrics['n_testing']:,} test sequences were separated from their activities, "
+            "predictions were frozen and checksummed, and the outcomes were joined afterward."
         )
         primary = crisprhal_metrics["primary"]
         baseline = crisprhal_metrics["gc_baseline"]
@@ -3535,7 +4066,8 @@ with tabs[5]:
             s2.metric("Distant test subset", f"{similarity['distant_subset_n']:,}")
             s3.metric("Distant-subset ρ", f"{similarity['distant_subset_metrics']['spearman_rho']:.3f}")
             st.caption(
-                "For every test guide, maximum positional identity to all 20,195 training guides was computed. "
+                "For every test guide, maximum positional identity to all "
+                f"{crisprhal_metrics['n_training']:,} training guides was computed. "
                 "After excluding every test guide with a nearest training guide above 17/20 identity, the "
                 "association is unchanged; this reduces concern that a few near duplicates drive performance."
             )
@@ -3558,7 +4090,8 @@ with tabs[5]:
     if hawkins_metrics:
         st.subheader("Cross-chassis transfer benchmark")
         st.write(
-            "Hawkins et al. measured the same 33 fully matched GFP guides in both *E. coli* and "
+            f"Hawkins et al. measured the same {int(hawkins_metrics['n_guides'])} fully matched GFP "
+            "guides in both *E. coli* and "
             "*B. subtilis*. The mean *E. coli* activity was frozen as a sequence-matched transfer "
             "score before the separately stored *B. subtilis* outcomes were joined."
         )

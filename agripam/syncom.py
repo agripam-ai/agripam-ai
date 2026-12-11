@@ -78,10 +78,18 @@ def delivered(cov: dict[str, int], bank: dict | None = None) -> set[str]:
 
 
 def dispensability(strain: str, members: list[str], bank: dict) -> tuple[float, list[str]]:
-    """Share of delivered community functions that survive if this member's own activity is lost."""
+    """Share of delivered community functions that survive if this member's own activity is lost.
+
+    When the community delivers nothing at the current threshold there is no
+    such share to compute. This returned 100.0 -- full marks for everyone --
+    which silently flattened 35% of the composite to a constant whenever a
+    bank's scores topped out below the threshold, with nothing said on screen.
+    It now returns NaN, the idiom this module already uses for absent evidence
+    (see `fit`), and `rank_chassis` declines to rank on it.
+    """
     full = delivered(coverage(members, bank), bank)
     if not full:
-        return 100.0, []
+        return float("nan"), []
     rest = delivered(coverage([m for m in members if m != strain], bank), bank)
     lost = sorted(full - rest)
     return round(100.0 * (1 - len(lost) / len(full)), 1), lost
@@ -142,40 +150,70 @@ def editability(strain: str, bank: dict) -> tuple[float, str]:
 
 
 def rank_chassis(members: list[str], fungi: list[str], bank: dict) -> list[dict]:
+    """Rank the members that have the evidence to be ranked, and say why the rest are not.
+
+    A missing fit used to be read as 0.0, which gave a member with no
+    compatibility test at all the same composite as one measured as inhibiting
+    every partner: the discipline held in one direction (untested is never read
+    as compatible) and broke in the other (untested was read as incompatible).
+    Absent evidence is now a reason not to rank, reported beside the row, in the
+    same way a biosafety hold already is.
+    """
     rows = []
     for strain in members:
         ok, reason = safety_status(strain, bank)
         disp, lost = dispensability(strain, members, bank)
         f, n, notes = fit(strain, members, fungi, bank)
         edit, edit_note = editability(strain, bank)
-        fit_value = 0.0 if f != f else f  # missing evidence scores 0 and is flagged, never imputed
-        composite = (WEIGHTS["fit"] * fit_value + WEIGHTS["dispensability"] * disp
-                     + WEIGHTS["editability"] * edit)
+        if not ok:
+            not_ranked = reason or "held by the project biosafety screen"
+        elif disp != disp:
+            not_ranked = ("no function is delivered at this threshold, so dispensability cannot be "
+                          "computed: lower the threshold or add measurements")
+        elif n == 0:
+            not_ranked = ("no compatibility test exists between this member and the rest of the "
+                          "community")
+        else:
+            not_ranked = ""
+        rankable = not not_ranked
+        if rankable:
+            composite = round(WEIGHTS["fit"] * f + WEIGHTS["dispensability"] * disp
+                              + WEIGHTS["editability"] * edit, 1)
+        elif not ok:
+            composite = 0.0  # a held strain keeps its documented zero
+        else:
+            composite = float("nan")  # no evidence to compose, so no number
         rows.append({"strain": strain, "safety_eligible": ok, "safety_note": reason,
+                     "rankable": rankable, "not_ranked_reason": not_ranked,
                      "fit_score": f, "fit_evidence_n": n, "fit_notes": "; ".join(notes),
                      "dispensability_score": disp, "functions_lost_if_removed": ";".join(lost),
                      "editability_precedent_score": edit, "editability_note": edit_note,
-                     "composite": round(composite if ok else 0.0, 1)})
-    eligible = sorted([r for r in rows if r["safety_eligible"]], key=lambda r: -r["composite"])
-    blocked = [r for r in rows if not r["safety_eligible"]]
-    for i, r in enumerate(eligible, 1):
+                     "composite": composite})
+    ranked = sorted([r for r in rows if r["rankable"]], key=lambda r: -r["composite"])
+    unranked = [r for r in rows if not r["rankable"]]
+    for i, r in enumerate(ranked, 1):
         r["rank"] = i
-    for r in blocked:
+    for r in unranked:
         r["rank"] = ""
-    return eligible + blocked
+    return ranked + unranked
 
 
 def weight_sensitivity(members: list[str], fungi: list[str], bank: dict,
                        draws: int = 2000, seed: int = 42) -> dict[str, float]:
     """Share of random weightings (Dirichlet(1,1,1)) for which each eligible strain ranks first."""
     rng = random.Random(seed)
-    base = [r for r in rank_chassis(members, fungi, bank) if r["safety_eligible"]]
+    # Only members that can be ranked at all: a member with no compatibility
+    # evidence has no fit to reweight, so including it would let the weighting
+    # study imply a comparison the bank cannot support.
+    base = [r for r in rank_chassis(members, fungi, bank) if r["rankable"]]
     wins = {r["strain"]: 0 for r in base}
+    if not base:
+        return {}
     for _ in range(draws):
         w = [rng.expovariate(1.0) for _ in range(3)]
         s = sum(w)
         w = [x / s for x in w]
-        best = max(base, key=lambda r: w[0] * (0 if r["fit_score"] != r["fit_score"] else r["fit_score"])
+        best = max(base, key=lambda r: w[0] * r["fit_score"]
                    + w[1] * r["dispensability_score"] + w[2] * r["editability_precedent_score"])
         wins[best["strain"]] += 1
     return {k: round(v / draws, 3) for k, v in wins.items()}
@@ -206,6 +244,29 @@ def gap_analysis(members: list[str], fungi: list[str], bank: dict) -> list[dict]
                      "engineering_case": "transplant function into a compatible chassis" if blocked and not joinable
                      else "add a compatible donor" if joinable else "no donor in bank"})
     return rows
+
+
+def untested_pairs(members: list[str], bank: dict) -> list[tuple[str, str]]:
+    """Member pairs in a community with no compatibility test between them.
+
+    The assembler excludes a strain that is untested against a community
+    fungus, but keeps one that is untested against a chosen bacterium: absent
+    evidence must not read as incompatible. The consequence was silent. A
+    community could be assembled, displayed and exported while containing
+    pairs nobody had measured, and the first sign of it was a member sitting
+    unranked in the table underneath with "no compatibility test exists
+    between this member and the rest of the community".
+
+    Reporting the pairs is the discipline the rest of the software keeps: the
+    community still stands, and the user is told which measurements it rests
+    on and which are missing.
+    """
+    unknown = []
+    for i, first in enumerate(members):
+        for second in members[i + 1:]:
+            if pair_score(first, second, bank) is None:
+                unknown.append((first, second))
+    return unknown
 
 
 def assemble(bank: dict, fungi: list[str], size: int = 4, candidates: list[str] | None = None,

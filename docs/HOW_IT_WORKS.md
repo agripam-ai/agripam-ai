@@ -93,22 +93,33 @@ For each introduced editor the software counts exact copies genome-wide and runs
 For the demonstration sequence the scanner finds one candidate, `AGP000001`, at positions 10 to 44 on the plus strand (protospacer `AACTAAATAAACAACAAAGGACTCCATACTGGTTG`, PAM `TTC`).
 
 ```
-design_score = 0.60 × PAM model probability
-             + 0.20 × GC quality        (1 − |GC% − 50| / 50)
+design_score = 0.60 × PAM prioritization score   (constant within a run)
+             + 0.20 × GC quality                 (1 − |GC% − 50| / 50)
              + 0.10 / exact genome copies
-             + 0.10 × sequence quality  (penalises homopolymers longer than 4)
+             + 0.10 × sequence quality            (penalises homopolymers longer than 4)
 ```
 
 | Quantity | Value |
 |---|---|
-| PAM model probability for TTC, no mobile context | 81.27% |
+| PAM prioritization score for TTC, no mobile context | 81.27 |
 | GC content of the protospacer | 34.29% |
 | Exact genome copies | 1 |
 | Longest homopolymer | 3 |
 | **Design score** | **82.47** |
-| Design score if independent evidence puts the target in a mobile-element region (PAM probability 97.20%) | 92.03 |
+| Design score if independent evidence puts the target in a mobile-element region (PAM score 97.20) | 92.03 |
 
-The PAM probability comes from the 64-triplet table `machine_learning/type_ic_all_64_pam_scores.tsv`. It is a ranking score, not a cleavage probability.
+The PAM term comes from the 64-triplet table `machine_learning/type_ic_all_64_pam_scores.tsv`. It is a
+prioritization score, not a cleavage probability and not a probability on the scale of the training data:
+the model is fit with balanced class weights on evidence where 15 of 1515 contexts are positive and every
+positive example is TTC.
+
+**The PAM term is the same for every candidate of a run**, because the scanner finds only TTC, so it is a
+constant offset rather than something that distinguishes one candidate from another. Within a run the
+ranking is decided entirely by the remaining 0.40 — reported separately as the sequence score, rescaled to
+0–100 — which makes GC content half of the discriminating signal and exact copies and homopolymer length a
+quarter each. The two rows above differ by 9.56 points for the same site purely from the mobile-context
+assumption, and that shift applies to every candidate equally: it reorders nothing, and design scores from
+runs made under different context assumptions are not comparable.
 
 ## 7. Step 5: link each target to its gene
 
