@@ -108,7 +108,11 @@ def main():
     ]
     fungi = [[s, "F1", sym] for s, sym in (("S1", "++"), ("S2", "++"), ("S3", "++"), ("S4", "-"), ("S5", "++"), ("S6", "++"))]
     fungi += [[s, "F2", sym] for s, sym in (("S1", "++"), ("S2", "+"), ("S3", "++"))]
-    pairs = [["S1", "S2", "mixes"], ["S2", "S3", "mixes"], ["S1", "S6", "mixes"], ["S3", "S6", "inhibits"]]
+    # S2-S6 is measured on purpose: the assembler's bacteria-only community is
+    # exactly that pair, and while it was blank the example demonstrated a
+    # chassis ranking resting on no compatibility evidence at all.
+    pairs = [["S1", "S2", "mixes"], ["S2", "S3", "mixes"], ["S1", "S6", "mixes"],
+             ["S3", "S6", "inhibits"], ["S2", "S6", "mixes"]]
     build(OUT / "SynCom_example_filled.xlsx", strains, fungi, pairs, [],
           "S1-S6 (bacteria) and F1, F2 (fungi) are invented strains for demonstration only. They are not real data.",
           [["F1", "F2", "-"]])

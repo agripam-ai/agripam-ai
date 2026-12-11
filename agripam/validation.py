@@ -342,6 +342,14 @@ def write_validation_bundle(frame: pd.DataFrame, output: Path, config: Validatio
                "top_k_permutation": top_k_permutation_test(clean, "gene_id", config),
                "feature_group_sensitivity": evaluate_ablations(clean, ["prediction", *sensitivity_columns], config)
                if sensitivity_columns else [],
-               "config": asdict(config), "input_sha256": sha256_file(output / "frozen_predictions_and_outcomes.tsv")}
+               "config": asdict(config),
+               # This hashes the joined predictions-and-outcomes table, not an
+               # input. Called "input_sha256" it read, in a file offered for
+               # download from the validation window, as though something
+               # labelled an input carried the outcomes. The crisprHAL bundle's
+               # name is used here; the old key stays so anything reading the
+               # published JSON keeps working.
+               "joined_sha256": sha256_file(output / "frozen_predictions_and_outcomes.tsv"),
+               "input_sha256": sha256_file(output / "frozen_predictions_and_outcomes.tsv")}
     (output / "validation_metrics.json").write_text(json.dumps(payload, indent=2, allow_nan=True))
     return payload

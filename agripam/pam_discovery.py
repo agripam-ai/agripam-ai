@@ -16,6 +16,21 @@ from pathlib import Path
 
 from .core import DNA, parse_fasta, reverse_complement
 
+# Quantities that are not measured are reported as undefined, never as zero.
+# A fold enrichment over a background of zero, a p-value against a degenerate
+# null, and a proportion of no observations are all undefined, and each was
+# previously written out as 0.0 -- the smallest value, where the truth was
+# either the largest or nothing at all. validation.py already uses this
+# convention for the same quantity.
+UNDEFINED = float("nan")
+
+
+def _is_undefined(value) -> bool:
+    try:
+        return math.isnan(float(value))
+    except (TypeError, ValueError):
+        return False
+
 
 def extract_cctyper_spacers(output_dir: Path) -> tuple[list[dict], list[dict]]:
     """Read trusted arrays, subtypes and spacer FASTAs from CRISPRCasTyper."""
@@ -46,8 +61,12 @@ def extract_cctyper_spacers(output_dir: Path) -> tuple[list[dict], list[dict]]:
 
 
 def _wilson(successes: int, total: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson score interval. With no observations the interval is the whole
+    range: nothing has been measured, so no proportion is excluded. This
+    returned (0.0, 0.0), a 95% interval of zero width at zero, which claimed
+    certainty from no data for all 64 triplets whenever no spacer matched."""
     if total == 0:
-        return 0.0, 0.0
+        return 0.0, 1.0
     p = successes / total
     denominator = 1 + z * z / total
     centre = (p + z * z / (2 * total)) / denominator
@@ -66,12 +85,44 @@ def _binomial_tail(k: int, n: int, p: float) -> float:
 
 
 def _bh_adjust(rows: list[dict]) -> None:
-    ordered = sorted(enumerate(rows), key=lambda item: item[1]["p_value"])
+    """Benjamini-Hochberg over the rows that carry a defined p-value.
+
+    A triplet whose background could not be estimated was never a hypothesis,
+    so it is not one of the m being corrected over and it gets no q-value.
+    """
+    tested = [(index, row) for index, row in enumerate(rows)
+              if not _is_undefined(row["p_value"])]
+    for index, row in enumerate(rows):
+        if _is_undefined(row["p_value"]):
+            rows[index]["bh_q_value"] = UNDEFINED
+    ordered = sorted(tested, key=lambda item: item[1]["p_value"])
     running = 1.0
     for reverse_rank, (original, row) in enumerate(reversed(ordered), 1):
-        rank = len(rows) - reverse_rank + 1
-        running = min(running, row["p_value"] * len(rows) / rank)
+        rank = len(ordered) - reverse_rank + 1
+        running = min(running, row["p_value"] * len(ordered) / rank)
         rows[original]["bh_q_value"] = running
+
+
+def _count_background_triplets(sequence: str, pam_length: int, counts: Counter) -> int:
+    """Count background triplets on both strands, never across an ambiguity code.
+
+    Two faults are fixed here. The background was counted on the forward strand
+    only while observations are collected from both, so a PAM read off the
+    reverse strand was tested against the frequency of a different triplet --
+    in a skewed reference, AAC occurred 40 times forward and 0 times reverse.
+    And ambiguity codes were deleted rather than split on, which fabricated
+    triplets across the gap: GGGGTTNCGGGG contains no TTC, but deleting the N
+    makes one.
+    """
+    total = 0
+    for run in re.split(r"[^ACGT]+", sequence.upper()):
+        if len(run) < pam_length:
+            continue
+        for oriented in (run, reverse_complement(run)):
+            for index in range(len(oriented) - pam_length + 1):
+                counts[oriented[index:index + pam_length]] += 1
+                total += 1
+    return total
 
 
 def _find_exact(sequence: str, query: str):
@@ -101,12 +152,7 @@ def infer_pams_from_mobile_references(
         scope_match = re.search(r"scope=([^\s]+)", reference_id)
         evidence_tier = int(tier_match.group(1)) if tier_match else 5
         reference_scope = scope_match.group(1).replace("_", " ") if scope_match else "user-supplied or broad collection"
-        clean = "".join(base for base in sequence if base in DNA)
-        for index in range(0, len(clean) - pam_length + 1):
-            triplet = clean[index:index + pam_length]
-            if len(triplet) == pam_length:
-                reference_triplets[triplet] += 1
-                reference_triplet_total += 1
+        reference_triplet_total += _count_background_triplets(sequence, pam_length, reference_triplets)
         reverse = sequence.translate(str.maketrans("ACGTNRYKMSWBDHV", "TGCANYRMKSWVHDB"))[::-1]
         oriented_references = [("+", sequence), ("-", reverse)]
         for spacer in spacers:
@@ -140,24 +186,43 @@ def infer_pams_from_mobile_references(
     for pam_tuple in itertools.product("ACGT", repeat=3):
         pam = "".join(pam_tuple)
         count = counts[pam]
-        expected = reference_triplets[pam] / reference_triplet_total if reference_triplet_total else 1 / 64
+        # A background of 1/64 used to be invented when no reference triplet
+        # could be counted at all. That is an assumption, not a measurement.
+        measured_background = reference_triplet_total > 0
+        expected = reference_triplets[pam] / reference_triplet_total if measured_background else UNDEFINED
+        # Enrichment over a background of zero is unbounded, not zero, and a
+        # binomial tail against p=0 is a degenerate null that returned an exact
+        # zero p-value -- which then passed every significance threshold and
+        # carried the motif into the annotated target list. Both are undefined.
+        comparable = bool(measured_background and total and expected)
         lower, upper = _wilson(count, total)
         ranking.append({
             "pam3": pam, "observations": count, "total_observations": total,
-            "observed_percent": 100 * count / total if total else 0.0,
+            "observed_percent": 100 * count / total if total else UNDEFINED,
             "wilson_95ci_lower_percent": 100 * lower,
             "wilson_95ci_upper_percent": 100 * upper,
-            "reference_background_percent": 100 * expected,
-            "fold_enrichment": (count / total) / expected if total and expected else 0.0,
-            "p_value": _binomial_tail(count, total, expected),
+            "reference_background_percent": 100 * expected if measured_background else UNDEFINED,
+            "fold_enrichment": (count / total) / expected if comparable else UNDEFINED,
+            "p_value": _binomial_tail(count, total, expected) if comparable else UNDEFINED,
             "best_evidence_tier": min((int(obs["evidence_tier"]) for obs in observations
                                        if obs["pam3_normalized"] == pam), default=""),
         })
     _bh_adjust(ranking)
-    ranking.sort(key=lambda row: (-row["observations"], row["bh_q_value"], -row["fold_enrichment"], row["pam3"]))
+
+    def _rank_key(row: dict) -> tuple:
+        # An undefined q or enrichment sorts last rather than unpredictably:
+        # NaN compares false against everything, which left the order of any
+        # row carrying one at the mercy of the sort's internals.
+        q = math.inf if _is_undefined(row["bh_q_value"]) else float(row["bh_q_value"])
+        fold = -math.inf if _is_undefined(row["fold_enrichment"]) else float(row["fold_enrichment"])
+        return (-row["observations"], q, -fold, row["pam3"])
+
+    ranking.sort(key=_rank_key)
     for rank, row in enumerate(ranking, 1):
         row["rank"] = rank
         n = int(row["observations"])
+        # An undefined q never satisfies a threshold, so a motif whose
+        # background could not be estimated cannot be called supported.
         q = float(row["bh_q_value"])
         tier = int(row["best_evidence_tier"]) if row["best_evidence_tier"] != "" else 9
         row["confidence"] = ("high computational support" if n >= 10 and q < 0.05 and tier <= 2
@@ -174,7 +239,7 @@ def infer_pams_from_mobile_references(
         for nucleotide in "ACGT":
             logo.append({"position": position + 1, "nucleotide": nucleotide,
                          "count": position_counts[nucleotide],
-                         "frequency": position_counts[nucleotide] / total if total else 0.0})
+                         "frequency": position_counts[nucleotide] / total if total else UNDEFINED})
     digest = hashlib.sha256("".join(seq for _, seq in references).encode()).hexdigest()
     summary = {
         "trusted_arrays": len({s["array_id"] for s in spacers if s.get("trusted")}),
@@ -188,6 +253,10 @@ def infer_pams_from_mobile_references(
 
 
 def supported_pams(ranking: list[dict], minimum_observations: int = 3) -> list[str]:
-    """Return motifs with evidence, never silently falling back to TTC."""
+    """Return motifs with evidence, never silently falling back to TTC.
+
+    An undefined q-value fails this comparison, which is the intent: a motif
+    whose background could not be estimated has not been shown to be enriched.
+    """
     return [str(row["pam3"]) for row in ranking
             if int(row["observations"]) >= minimum_observations and float(row["bh_q_value"]) < 0.10]

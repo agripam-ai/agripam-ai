@@ -10,6 +10,7 @@ chosen chassis has to be measured.
 from __future__ import annotations
 
 import datetime as _dt
+import random
 import re
 import urllib.parse
 import urllib.request
@@ -38,6 +39,44 @@ IUPAC = {"A": "A", "C": "C", "G": "G", "T": "T", "R": "AG", "Y": "CT", "S": "GC"
          "M": "AC", "B": "CGT", "D": "AGT", "H": "ACT", "V": "ACG", "N": "ACGT"}
 COMPLEMENT = str.maketrans("ACGTRYSWKMBDHVN", "TGCAYRSWMKVHDBN")
 STAGES = ["designed", "assembled", "sequence_confirmed", "delivered", "edit_confirmed", "phenotype_measured"]
+
+# A stage used to count as reached whenever its cell was not empty, so "failed
+# - no colonies", "no" and "not attempted" all counted as an edit confirmed:
+# the funnel reported honestly recorded failures as successes. A cell is now
+# read, and anything that is neither clearly done nor clearly not done is
+# reported as unclear rather than scored in either direction.
+STAGE_NOT_DONE = frozenset({
+    "", "-", "--", "0", "abandoned", "aborted", "fail", "failed", "failure",
+    "false", "na", "n/a", "no", "none", "not attempted", "not done", "not yet",
+    "nan", "null", "pending", "planned", "scheduled", "tbd", "todo",
+    "unsuccessful", "x",
+})
+STAGE_DONE_WORDS = ("yes", "done", "confirmed", "confirm", "complete", "completed",
+                    "ok", "pass", "passed", "success", "successful", "true", "verified")
+def _whole_word(word: str, text: str) -> bool:
+    return re.search(r"(?<![a-z0-9])%s(?![a-z0-9])" % re.escape(word), text) is not None
+
+
+_DATE_PATTERN = re.compile(r"(?:\b(?:19|20)\d{2}\b|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b)")
+
+
+def stage_state(value) -> str:
+    """Read one stage cell as 'done', 'not done' or 'unclear'.
+
+    'unclear' is not a failure of the user: free text such as a person's
+    initials is a perfectly reasonable note. It is simply not evidence that the
+    stage was reached, so it is counted as not done and surfaced for correction.
+    """
+    text = str(value or "").strip().lower()
+    if text in STAGE_NOT_DONE:
+        return "not done"
+    # Whole words only. Substring matching reads "no" inside "see notebook",
+    # which is exactly the fault this function exists to correct.
+    if any(_whole_word(word, text) for word in STAGE_NOT_DONE if len(word) > 1):
+        return "not done"
+    if any(_whole_word(word, text) for word in STAGE_DONE_WORDS) or _DATE_PATTERN.search(text):
+        return "done"
+    return "unclear"
 REGISTRY_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
                "Chrome/124.0 Safari/537.36")
 
@@ -308,8 +347,19 @@ def tracker_rows(constructs: list[dict], group: str) -> list[dict]:
 def analyze_tracker(rows: list[dict]) -> dict:
     """Funnel counts, control completeness and predicted-vs-measured agreement."""
     tests = [r for r in rows if str(r.get("role_in_experiment", "")) == "test"]
-    funnel = {s: sum(1 for r in tests if str(r.get(f"stage_{s}", "")).strip() not in ("", "nan", "None")) for s in STAGES}
+    states = {s: [stage_state(r.get(f"stage_{s}", "")) for r in tests] for s in STAGES}
+    funnel = {s: sum(1 for state in states[s] if state == "done") for s in STAGES}
+    unclear = {s: sum(1 for state in states[s] if state == "unclear") for s in STAGES}
     warnings = []
+    for stage, count in unclear.items():
+        if count:
+            examples = sorted({str(r.get("construct_id", "?")) for r, state
+                               in zip(tests, states[stage]) if state == "unclear"})[:4]
+            warnings.append(
+                "Stage '%s': %d entr%s neither that it was reached nor that it was not (%s). "
+                "Counted as not reached."
+                % (stage.replace("_", " "), count,
+                   "y states" if count == 1 else "ies state", ", ".join(examples)))
     groups = sorted({str(r.get("group", "")) for r in rows if r.get("group")})
     for g in groups:
         members = [r for r in rows if str(r.get("group", "")) == g]
@@ -332,10 +382,28 @@ def analyze_tracker(rows: list[dict]) -> dict:
             pairs.append((float(r["predicted_score"]), float(r["normalized_effect"])))
         except (TypeError, ValueError, KeyError):
             continue
-    rho = None
+    rho, permutation_p = None, None
     if len(pairs) >= 5:
         from .validation import _spearman_values  # local import keeps this module light
         import pandas as pd
-        rho = float(_spearman_values(pd.Series([p[0] for p in pairs]), pd.Series([p[1] for p in pairs])))
-    return {"funnel": funnel, "warnings": warnings, "n_paired": len(pairs), "spearman_rho": rho,
+        predicted = pd.Series([p[0] for p in pairs])
+        measured = pd.Series([p[1] for p in pairs])
+        rho = float(_spearman_values(predicted, measured))
+        # A coefficient on five pairs is close to meaningless on its own: with
+        # unrelated data, |rho| reaches 0.8 in about one run in eleven. The
+        # permutation p is reported beside it so the number is not read as a
+        # result, and it is deterministic (seed 42) like everything else here.
+        shuffler = random.Random(42)
+        measured_values = list(measured)
+        extreme = 0
+        draws = 2000
+        for _ in range(draws):
+            shuffler.shuffle(measured_values)
+            drawn = float(_spearman_values(predicted, pd.Series(measured_values)))
+            if abs(drawn) >= abs(rho) - 1e-12:
+                extreme += 1
+        permutation_p = (extreme + 1) / (draws + 1)
+    return {"funnel": funnel, "stage_unclear": unclear, "warnings": warnings,
+            "n_paired": len(pairs), "spearman_rho": rho, "spearman_permutation_p": permutation_p,
+            "rho_is_unstable": bool(pairs) and len(pairs) < 10,
             "counts": Counter(str(r.get("role_in_experiment")) for r in rows)}

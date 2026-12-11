@@ -214,6 +214,18 @@ def analyze(bank: dict, members: list[str] | None = None, fungi: list[str] | Non
             score = syncom.pair_score(a, b, bank)
             if score is not None and score < 0.5:
                 warnings.append(f"{a} and {b} inhibit each other (compatibility {score:.2f}): they should not share a formulation.")
+    # The community may rest on pairs nobody measured: the assembler admits an
+    # untested bacterial pair rather than reading absent evidence as
+    # incompatible, and a hand-picked community is under no constraint at all.
+    # Until now the only sign was a member left unranked further down the page.
+    unmeasured = syncom.untested_pairs(community, bank)
+    if unmeasured:
+        listed = "; ".join(f"{a} with {b}" for a, b in unmeasured)
+        warnings.append(
+            f"{len(unmeasured)} pair(s) in this community have never been tested against each "
+            f"other ({listed}). The community still stands -- an untested pair is not an "
+            f"incompatible one -- but a member whose compatibility with the rest is unmeasured "
+            f"cannot be ranked as a chassis.")
     cov = syncom.coverage(community, bank)
     delivered = syncom.delivered(cov, bank)
     labels = syncom.bank_functions(bank)
@@ -223,6 +235,7 @@ def analyze(bank: dict, members: list[str] | None = None, fungi: list[str] | Non
     return {
         "members": community, "fungi": fungi, "kinds": {m: syncom.kind_of(m, bank) for m in community},
         "auto_assembled": auto, "warnings": warnings,
+        "untested_pairs": [list(pair) for pair in unmeasured],
         "coverage": {labels[f]: s for f, s in cov.items()},
         "delivered": sorted(labels[f] for f in delivered),
         "missing": sorted(labels[f] for f in cov if f not in delivered),
